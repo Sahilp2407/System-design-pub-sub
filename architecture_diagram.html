@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>
+// Clear legacy service worker & cache from other localhost projects
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function(regs) {
+    if (regs.length > 0) {
+      for (var i = 0; i < regs.length; i++) {
+        regs[i].unregister();
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) {
+          Promise.all(keys.map(function(k) { return caches.delete(k); })).then(function() {
+            window.location.reload();
+          });
+        });
+      } else {
+        window.location.reload();
+      }
+    }
+  });
+}
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EventFlow — Architecture Diagram</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0d14;
+    --surface: #111620;
+    --card: #161c2c;
+    --border: rgba(99,140,255,0.18);
+    --glow-blue: #3b7eff;
+    --glow-purple: #a855f7;
+    --glow-green: #22d3a5;
+    --glow-orange: #f97316;
+    --glow-pink: #ec4899;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --accent: #638cff;
+  }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── HEADER ── */
+  .header {
+    text-align: center;
+    padding: 48px 24px 32px;
+    position: relative;
+  }
+  .header::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 50%; transform: translateX(-50%);
+    width: 600px; height: 300px;
+    background: radial-gradient(ellipse at center, rgba(59,126,255,0.12) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .badge {
+    display: inline-block;
+    background: rgba(59,126,255,0.12);
+    border: 1px solid rgba(59,126,255,0.35);
+    color: #93bbff;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 6px 16px;
+    border-radius: 100px;
+    margin-bottom: 18px;
+  }
+  .header h1 {
+    font-size: clamp(28px, 4vw, 48px);
+    font-weight: 800;
+    background: linear-gradient(135deg, #fff 30%, #638cff 70%, #a855f7 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.15;
+    margin-bottom: 12px;
+  }
+  .header p {
+    color: var(--muted);
+    font-size: 15px;
+    max-width: 560px;
+    margin: 0 auto;
+    line-height: 1.7;
+  }
+
+  /* ── LEGEND ── */
+  .legend {
+    display: flex;
+    justify-content: center;
+    gap: 24px;
+    flex-wrap: wrap;
+    padding: 0 24px 36px;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--muted); font-weight: 500;
+  }
+  .legend-dot {
+    width: 10px; height: 10px; border-radius: 3px;
+  }
+
+  /* ── MAIN CANVAS ── */
+  .canvas {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  /* ── ROW ── */
+  .row {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    position: relative;
+  }
+
+  /* ── SECTION LABEL ── */
+  .section-label {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    transform: rotate(180deg);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    padding: 0 12px;
+    color: var(--muted);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    border-right: 1px solid var(--border);
+    margin-right: 24px;
+  }
+
+  /* ── TIER ── */
+  .tier {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 28px 0;
+    border-bottom: 1px solid var(--border);
+    gap: 20px;
+  }
+  .tier:last-child { border-bottom: none; }
+
+  .tier-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .nodes {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  /* ── NODE CARDS ── */
+  .node {
+    position: relative;
+    border-radius: 14px;
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    min-width: 160px;
+    cursor: default;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    overflow: hidden;
+  }
+  .node::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 14px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .node:hover { transform: translateY(-4px); }
+  .node:hover::before { opacity: 1; }
+
+  /* color variants */
+  .node-blue   { border-color: rgba(59,126,255,0.4);  }
+  .node-blue::before   { background: radial-gradient(ellipse at 0% 0%, rgba(59,126,255,0.08), transparent 60%); }
+  .node-blue:hover     { box-shadow: 0 8px 40px rgba(59,126,255,0.25), 0 0 0 1px rgba(59,126,255,0.5); border-color: rgba(59,126,255,0.7); }
+
+  .node-purple { border-color: rgba(168,85,247,0.4); }
+  .node-purple::before { background: radial-gradient(ellipse at 0% 0%, rgba(168,85,247,0.08), transparent 60%); }
+  .node-purple:hover   { box-shadow: 0 8px 40px rgba(168,85,247,0.25), 0 0 0 1px rgba(168,85,247,0.5); border-color: rgba(168,85,247,0.7); }
+
+  .node-green  { border-color: rgba(34,211,165,0.4); }
+  .node-green::before  { background: radial-gradient(ellipse at 0% 0%, rgba(34,211,165,0.08), transparent 60%); }
+  .node-green:hover    { box-shadow: 0 8px 40px rgba(34,211,165,0.25), 0 0 0 1px rgba(34,211,165,0.5); border-color: rgba(34,211,165,0.7); }
+
+  .node-orange { border-color: rgba(249,115,22,0.4); }
+  .node-orange::before { background: radial-gradient(ellipse at 0% 0%, rgba(249,115,22,0.08), transparent 60%); }
+  .node-orange:hover   { box-shadow: 0 8px 40px rgba(249,115,22,0.25), 0 0 0 1px rgba(249,115,22,0.5); border-color: rgba(249,115,22,0.7); }
+
+  .node-pink   { border-color: rgba(236,72,153,0.4); }
+  .node-pink::before   { background: radial-gradient(ellipse at 0% 0%, rgba(236,72,153,0.08), transparent 60%); }
+  .node-pink:hover     { box-shadow: 0 8px 40px rgba(236,72,153,0.25), 0 0 0 1px rgba(236,72,153,0.5); border-color: rgba(236,72,153,0.7); }
+
+  .node-cyan   { border-color: rgba(6,182,212,0.4); }
+  .node-cyan::before   { background: radial-gradient(ellipse at 0% 0%, rgba(6,182,212,0.08), transparent 60%); }
+  .node-cyan:hover     { box-shadow: 0 8px 40px rgba(6,182,212,0.25), 0 0 0 1px rgba(6,182,212,0.5); border-color: rgba(6,182,212,0.7); }
+
+  .node-icon {
+    font-size: 22px;
+    margin-bottom: 10px;
+    display: block;
+    filter: drop-shadow(0 0 8px currentColor);
+  }
+  .node-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #e2e8f0;
+    margin-bottom: 4px;
+  }
+  .node-sub {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .node-tag {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 9.5px;
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    padding: 3px 8px;
+    border-radius: 6px;
+    letter-spacing: 0.5px;
+  }
+  .tag-blue   { background: rgba(59,126,255,0.15); color: #93bbff; }
+  .tag-purple { background: rgba(168,85,247,0.15); color: #d8b4fe; }
+  .tag-green  { background: rgba(34,211,165,0.15); color: #6ee7d4; }
+  .tag-orange { background: rgba(249,115,22,0.15); color: #fdba74; }
+  .tag-pink   { background: rgba(236,72,153,0.15); color: #f9a8d4; }
+  .tag-cyan   { background: rgba(6,182,212,0.15);  color: #67e8f9; }
+
+  /* ── BIG BROKER CARD ── */
+  .broker-card {
+    flex: 1;
+    border-radius: 20px;
+    border: 1px solid rgba(59,126,255,0.35);
+    background: linear-gradient(135deg, #111828 0%, #0f1520 100%);
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 0 60px rgba(59,126,255,0.08);
+  }
+  .broker-card::before {
+    content: '';
+    position: absolute;
+    top: -60px; right: -60px;
+    width: 200px; height: 200px;
+    background: radial-gradient(circle, rgba(59,126,255,0.12) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .broker-card::after {
+    content: '';
+    position: absolute;
+    bottom: -40px; left: -40px;
+    width: 150px; height: 150px;
+    background: radial-gradient(circle, rgba(168,85,247,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .broker-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #638cff;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .broker-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(99,140,255,0.4), transparent);
+  }
+
+  .broker-inner {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .broker-module {
+    flex: 1;
+    min-width: 140px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 12px;
+    padding: 14px 16px;
+    transition: all 0.25s;
+  }
+  .broker-module:hover {
+    background: rgba(59,126,255,0.06);
+    border-color: rgba(59,126,255,0.3);
+    transform: translateY(-2px);
+  }
+  .broker-module-icon { font-size: 18px; margin-bottom: 8px; display: block; }
+  .broker-module-name { font-size: 12px; font-weight: 700; color: #c7d7ff; margin-bottom: 4px; }
+  .broker-module-desc { font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+
+  /* ── STORAGE CARD ── */
+  .storage-wrap {
+    border-radius: 20px;
+    border: 1px solid rgba(34,211,165,0.3);
+    background: linear-gradient(135deg, #0d1f1a 0%, #0a1510 100%);
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+    flex: 1;
+    box-shadow: 0 0 40px rgba(34,211,165,0.06);
+  }
+  .storage-wrap::before {
+    content: '';
+    position: absolute;
+    top: -40px; right: -40px;
+    width: 160px; height: 160px;
+    background: radial-gradient(circle, rgba(34,211,165,0.1) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .storage-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #22d3a5;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .storage-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(34,211,165,0.4), transparent);
+  }
+
+  .db-tables {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .db-table {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(34,211,165,0.12);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    transition: all 0.25s;
+  }
+  .db-table:hover {
+    background: rgba(34,211,165,0.05);
+    border-color: rgba(34,211,165,0.3);
+    transform: translateX(4px);
+  }
+  .db-table-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: #6ee7d4;
+    margin-bottom: 6px;
+  }
+  .db-table-cols {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.8;
+  }
+  .db-table-col-key { color: #fbbf24; }
+  .db-table-col-type { color: #93c5fd; }
+
+  /* ── PARTITION VISUAL ── */
+  .partitions-wrap {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .partition {
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    border: 1px solid;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.25s;
+  }
+  .partition:hover { transform: scale(1.05); }
+  .partition-p0 { background: rgba(59,126,255,0.1); border-color: rgba(59,126,255,0.4); color: #93bbff; }
+  .partition-p1 { background: rgba(168,85,247,0.1); border-color: rgba(168,85,247,0.4); color: #d8b4fe; }
+  .partition-p2 { background: rgba(249,115,22,0.1); border-color: rgba(249,115,22,0.4); color: #fdba74; }
+  .partition-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 2s infinite; }
+
+  /* ── FLOW ARROWS (SVG) ── */
+  .flow-svg {
+    width: 100%;
+    overflow: visible;
+    display: block;
+  }
+
+  /* ── ANIMATED FLOW PATH ── */
+  @keyframes dash {
+    to { stroke-dashoffset: -24; }
+  }
+  .flow-path {
+    stroke-dasharray: 8 4;
+    animation: dash 1.2s linear infinite;
+  }
+  .flow-path-slow {
+    stroke-dasharray: 8 4;
+    animation: dash 2s linear infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  /* ── CONSUMER GROUPS ── */
+  .consumer-groups {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    flex: 1;
+  }
+  .cg-card {
+    flex: 1;
+    min-width: 200px;
+    border-radius: 16px;
+    padding: 20px;
+    border: 1px solid;
+    position: relative;
+    overflow: hidden;
+  }
+  .cg-analytics {
+    background: linear-gradient(135deg, #0f1828 0%, #0c1220 100%);
+    border-color: rgba(59,126,255,0.3);
+    box-shadow: 0 4px 24px rgba(59,126,255,0.08);
+  }
+  .cg-notifications {
+    background: linear-gradient(135deg, #1a0f1a 0%, #140c14 100%);
+    border-color: rgba(168,85,247,0.3);
+    box-shadow: 0 4px 24px rgba(168,85,247,0.08);
+  }
+
+  .cg-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cg-badge {
+    font-size: 9px;
+    padding: 3px 8px;
+    border-radius: 100px;
+    font-weight: 600;
+  }
+  .badge-lb { background: rgba(59,126,255,0.15); color: #93bbff; border: 1px solid rgba(59,126,255,0.3); }
+  .badge-fo { background: rgba(168,85,247,0.15); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.3); }
+
+  .consumer-list { display: flex; flex-direction: column; gap: 8px; }
+  .consumer-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(255,255,255,0.03);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12px;
+    transition: all 0.2s;
+  }
+  .consumer-item:hover { background: rgba(255,255,255,0.06); transform: translateX(4px); }
+  .consumer-icon { font-size: 16px; }
+  .consumer-info { flex: 1; }
+  .consumer-name { font-weight: 700; font-size: 12px; font-family: 'JetBrains Mono', monospace; }
+  .consumer-detail { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .consumer-status {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #22d3a5;
+    box-shadow: 0 0 6px #22d3a5;
+    animation: pulse 2s infinite;
+    flex-shrink: 0;
+  }
+  .consumer-status.retry { background: #f97316; box-shadow: 0 0 6px #f97316; }
+
+  /* ── API CARD ── */
+  .api-card {
+    border-radius: 20px;
+    border: 1px solid rgba(249,115,22,0.3);
+    background: linear-gradient(135deg, #1a1008 0%, #110c05 100%);
+    padding: 28px;
+    box-shadow: 0 0 40px rgba(249,115,22,0.06);
+    position: relative;
+    overflow: hidden;
+  }
+  .api-card::before {
+    content: '';
+    position: absolute;
+    top: -30px; right: -30px;
+    width: 120px; height: 120px;
+    background: radial-gradient(circle, rgba(249,115,22,0.1) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .api-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #f97316;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .api-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(249,115,22,0.4), transparent);
+  }
+  .api-endpoints {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .endpoint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(255,255,255,0.04);
+    transition: all 0.2s;
+  }
+  .endpoint:hover { background: rgba(249,115,22,0.06); border-color: rgba(249,115,22,0.2); }
+  .method {
+    font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.5px;
+  }
+  .method-get  { background: rgba(34,211,165,0.15); color: #22d3a5; }
+  .method-post { background: rgba(59,126,255,0.15); color: #638cff; }
+  .ep-path { color: #e2e8f0; }
+  .ep-desc { color: var(--muted); font-size: 10px; margin-left: auto; }
+
+  /* ── DATA FLOW SECTION ── */
+  .flow-section {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px 48px;
+  }
+  .flow-section-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: center;
+    margin-bottom: 28px;
+  }
+
+  /* ── FLOW DIAGRAM (SVG-based) ── */
+  .flow-container {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 40px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ── STEPS ── */
+  .steps-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px 60px;
+  }
+  .step-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    position: relative;
+    transition: all 0.25s;
+  }
+  .step-card:hover { transform: translateY(-4px); border-color: rgba(99,140,255,0.4); box-shadow: 0 8px 32px rgba(59,126,255,0.1); }
+  .step-num {
+    font-size: 11px;
+    font-weight: 800;
+    font-family: 'JetBrains Mono', monospace;
+    color: #638cff;
+    margin-bottom: 8px;
+    opacity: 0.7;
+  }
+  .step-title {
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: #e2e8f0;
+  }
+  .step-desc {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  /* ── GRAND FLOW SVG ── */
+  .grand-flow {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto 0;
+    padding: 0 24px;
+    display: block;
+  }
+
+  /* FOOTER */
+  .footer {
+    text-align: center;
+    padding: 32px 24px 48px;
+    color: var(--muted);
+    font-size: 12px;
+    border-top: 1px solid var(--border);
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  .footer span { color: #638cff; }
+
+  /* ── GLOW LINES ── */
+  .glow-line {
+    position: absolute;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(99,140,255,0.5), transparent);
+    animation: glow-sweep 4s ease-in-out infinite;
+  }
+  @keyframes glow-sweep {
+    0% { opacity: 0; transform: scaleX(0); }
+    50% { opacity: 1; transform: scaleX(1); }
+    100% { opacity: 0; transform: scaleX(0); }
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 24px;
+    max-width: 1200px;
+    margin: 8px auto 8px;
+  }
+  .divider-line { flex: 1; height: 1px; background: var(--border); }
+  .divider-text { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+
+</style>
+</head>
+<body>
+
+<!-- ══════════════════ HEADER ══════════════════ -->
+<div class="header">
+  <div class="badge">System Architecture</div>
+  <h1>EventFlow Pub/Sub System</h1>
+  <p>A Kafka-inspired distributed publish-subscribe messaging pipeline with durable storage, consumer groups, and partition-based load balancing.</p>
+</div>
+
+<!-- ══════════════════ LEGEND ══════════════════ -->
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#3b7eff"></div> Producer / API Layer</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#638cff"></div> Broker Core</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#22d3a5"></div> Storage / Persistence</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#a855f7"></div> Consumer Groups</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#f97316"></div> REST API / Dashboard</div>
+</div>
+
+<!-- ══════════════════ GRAND FLOW SVG ══════════════════ -->
+<div class="grand-flow">
+  <svg viewBox="0 0 1100 620" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;">
+    <defs>
+      <filter id="glow-blue"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="glow-green"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="glow-purple"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#3b7eff"/>
+      </marker>
+      <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#22d3a5"/>
+      </marker>
+      <marker id="arrow-purple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#a855f7"/>
+      </marker>
+      <marker id="arrow-orange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#f97316"/>
+      </marker>
+      <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#111620"/>
+        <stop offset="100%" stop-color="#0a0d14"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Background -->
+    <rect width="1100" height="620" rx="20" fill="url(#bg-grad)" stroke="rgba(99,140,255,0.15)" stroke-width="1"/>
+
+    <!-- Grid lines -->
+    <line x1="0" y1="206" x2="1100" y2="206" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+    <line x1="0" y1="412" x2="1100" y2="412" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+    <line x1="366" y1="0" x2="366" y2="620" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+    <line x1="733" y1="0" x2="733" y2="620" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+
+    <!-- ─── ROW LABELS ─── -->
+    <text x="18" y="115" fill="rgba(100,116,139,0.8)" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif" transform="rotate(-90,18,115)" text-anchor="middle">PRODUCERS</text>
+    <text x="18" y="320" fill="rgba(100,116,139,0.8)" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif" transform="rotate(-90,18,320)" text-anchor="middle">BROKER</text>
+    <text x="18" y="520" fill="rgba(100,116,139,0.8)" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif" transform="rotate(-90,18,520)" text-anchor="middle">CONSUMERS</text>
+
+    <!-- ─────────────────────────────────────── -->
+    <!-- ROW 1 — PRODUCERS / API / DASHBOARD    -->
+    <!-- ─────────────────────────────────────── -->
+
+    <!-- Web App Producer -->
+    <rect x="40" y="36" width="160" height="130" rx="12" fill="#111828" stroke="rgba(59,126,255,0.45)" stroke-width="1.5"/>
+    <text x="68" y="65" font-size="24" font-family="Inter,sans-serif">🖥️</text>
+    <text x="62" y="90" fill="#93bbff" font-size="12" font-weight="700" font-family="Inter,sans-serif">Web App</text>
+    <text x="62" y="106" fill="#64748b" font-size="10" font-family="Inter,sans-serif">Producer</text>
+    <rect x="56" y="118" width="80" height="18" rx="5" fill="rgba(59,126,255,0.12)" stroke="rgba(59,126,255,0.3)" stroke-width="1"/>
+    <text x="96" y="130" fill="#93bbff" font-size="9" font-family="JetBrains Mono,monospace" font-weight="600" text-anchor="middle">producer.py</text>
+    <!-- glow -->
+    <rect x="40" y="36" width="160" height="130" rx="12" fill="none" stroke="#3b7eff" stroke-width="1" opacity="0.2" filter="url(#glow-blue)"/>
+
+    <!-- FastAPI / Dashboard -->
+    <rect x="230" y="36" width="180" height="130" rx="12" fill="#1a1008" stroke="rgba(249,115,22,0.45)" stroke-width="1.5"/>
+    <text x="260" y="65" font-size="24" font-family="Inter,sans-serif">⚡</text>
+    <text x="257" y="90" fill="#fdba74" font-size="12" font-weight="700" font-family="Inter,sans-serif">FastAPI Server</text>
+    <text x="257" y="106" fill="#64748b" font-size="10" font-family="Inter,sans-serif">REST Bridge + UI Host</text>
+    <rect x="248" y="118" width="78" height="18" rx="5" fill="rgba(249,115,22,0.12)" stroke="rgba(249,115,22,0.3)" stroke-width="1"/>
+    <text x="287" y="130" fill="#fdba74" font-size="9" font-family="JetBrains Mono,monospace" font-weight="600" text-anchor="middle">api.py</text>
+    <rect x="334" y="118" width="60" height="18" rx="5" fill="rgba(6,182,212,0.12)" stroke="rgba(6,182,212,0.3)" stroke-width="1"/>
+    <text x="364" y="130" fill="#67e8f9" font-size="9" font-family="JetBrains Mono,monospace" font-weight="600" text-anchor="middle">:8000</text>
+
+    <!-- Dashboard -->
+    <rect x="440" y="36" width="170" height="130" rx="12" fill="#0d1818" stroke="rgba(6,182,212,0.45)" stroke-width="1.5"/>
+    <text x="468" y="65" font-size="24" font-family="Inter,sans-serif">📊</text>
+    <text x="465" y="90" fill="#67e8f9" font-size="12" font-weight="700" font-family="Inter,sans-serif">Live Dashboard</text>
+    <text x="465" y="106" fill="#64748b" font-size="10" font-family="Inter,sans-serif">Pub/Sub Monitor UI</text>
+    <rect x="460" y="118" width="100" height="18" rx="5" fill="rgba(6,182,212,0.12)" stroke="rgba(6,182,212,0.3)" stroke-width="1"/>
+    <text x="510" y="130" fill="#67e8f9" font-size="9" font-family="JetBrains Mono,monospace" font-weight="600" text-anchor="middle">dashboard.html</text>
+
+    <!-- Message Dataclass -->
+    <rect x="640" y="36" width="170" height="130" rx="12" fill="#16100a" stroke="rgba(251,191,36,0.4)" stroke-width="1.5"/>
+    <text x="668" y="65" font-size="24" font-family="Inter,sans-serif">📦</text>
+    <text x="665" y="90" fill="#fde68a" font-size="12" font-weight="700" font-family="Inter,sans-serif">Message</text>
+    <text x="665" y="106" fill="#64748b" font-size="10" font-family="Inter,sans-serif">Event Dataclass</text>
+    <text x="656" y="128" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono,monospace">topic · key · value</text>
+    <text x="656" y="143" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono,monospace">partition · offset · id</text>
+
+    <!-- main.py demo -->
+    <rect x="840" y="36" width="210" height="130" rx="12" fill="#0f160f" stroke="rgba(34,211,165,0.35)" stroke-width="1.5"/>
+    <text x="868" y="65" font-size="24" font-family="Inter,sans-serif">🚀</text>
+    <text x="865" y="90" fill="#6ee7d4" font-size="12" font-weight="700" font-family="Inter,sans-serif">Demo Runner</text>
+    <text x="865" y="106" fill="#64748b" font-size="10" font-family="Inter,sans-serif">Standalone simulation</text>
+    <rect x="858" y="118" width="70" height="18" rx="5" fill="rgba(34,211,165,0.12)" stroke="rgba(34,211,165,0.3)" stroke-width="1"/>
+    <text x="893" y="130" fill="#6ee7d4" font-size="9" font-family="JetBrains Mono,monospace" font-weight="600" text-anchor="middle">main.py</text>
+
+    <!-- ─────────────────────────────────────── -->
+    <!-- ROW 2 — BROKER CORE                    -->
+    <!-- ─────────────────────────────────────── -->
+
+    <!-- Broker box -->
+    <rect x="40" y="226" width="680" height="165" rx="14" fill="#0d1322" stroke="rgba(59,126,255,0.35)" stroke-width="1.5"/>
+    <!-- glow -->
+    <rect x="40" y="226" width="680" height="165" rx="14" fill="none" stroke="#3b7eff" stroke-width="2" opacity="0.1" filter="url(#glow-blue)"/>
+    <text x="56" y="248" fill="#638cff" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif">BROKER CORE — broker.py</text>
+    <line x1="56" y1="253" x2="700" y2="253" stroke="rgba(99,140,255,0.2)" stroke-width="1"/>
+
+    <!-- Broker modules -->
+    <!-- Topic Manager -->
+    <rect x="56" y="261" width="148" height="112" rx="10" fill="rgba(255,255,255,0.02)" stroke="rgba(59,126,255,0.2)" stroke-width="1"/>
+    <text x="80" y="280" font-size="16" font-family="Inter,sans-serif">📁</text>
+    <text x="72" y="296" fill="#c7d7ff" font-size="11" font-weight="700" font-family="Inter,sans-serif">Topic Manager</text>
+    <text x="65" y="311" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Create topics</text>
+    <text x="65" y="324" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">N partitions per topic</text>
+    <text x="65" y="337" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">INSERT OR IGNORE</text>
+    <rect x="65" y="350" width="100" height="16" rx="4" fill="rgba(59,126,255,0.1)" stroke="rgba(59,126,255,0.25)" stroke-width="1"/>
+    <text x="115" y="361" fill="#93bbff" font-size="8.5" font-family="JetBrains Mono,monospace" text-anchor="middle">create_topic()</text>
+
+    <!-- Partition Router -->
+    <rect x="216" y="261" width="160" height="112" rx="10" fill="rgba(255,255,255,0.02)" stroke="rgba(59,126,255,0.2)" stroke-width="1"/>
+    <text x="242" y="280" font-size="16" font-family="Inter,sans-serif">🔀</text>
+    <text x="234" y="296" fill="#c7d7ff" font-size="11" font-weight="700" font-family="Inter,sans-serif">Partition Router</text>
+    <text x="225" y="312" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Key → stable_hash() % N</text>
+    <text x="225" y="326" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">No key → round-robin</text>
+    <text x="225" y="340" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Ordering guaranteed</text>
+    <rect x="225" y="350" width="120" height="16" rx="4" fill="rgba(249,115,22,0.1)" stroke="rgba(249,115,22,0.25)" stroke-width="1"/>
+    <text x="285" y="361" fill="#fdba74" font-size="8.5" font-family="JetBrains Mono,monospace" text-anchor="middle">_pick_partition()</text>
+
+    <!-- Group Manager -->
+    <rect x="388" y="261" width="155" height="112" rx="10" fill="rgba(255,255,255,0.02)" stroke="rgba(59,126,255,0.2)" stroke-width="1"/>
+    <text x="414" y="280" font-size="16" font-family="Inter,sans-serif">👥</text>
+    <text x="406" y="296" fill="#c7d7ff" font-size="11" font-weight="700" font-family="Inter,sans-serif">Group Manager</text>
+    <text x="398" y="312" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Consumer group registry</text>
+    <text x="398" y="326" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Partition assignment</text>
+    <text x="398" y="340" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">p % members → balanced</text>
+    <rect x="398" y="350" width="120" height="16" rx="4" fill="rgba(168,85,247,0.1)" stroke="rgba(168,85,247,0.25)" stroke-width="1"/>
+    <text x="458" y="361" fill="#d8b4fe" font-size="8.5" font-family="JetBrains Mono,monospace" text-anchor="middle">get_assignment()</text>
+
+    <!-- Poll/Commit Engine -->
+    <rect x="555" y="261" width="153" height="112" rx="10" fill="rgba(255,255,255,0.02)" stroke="rgba(59,126,255,0.2)" stroke-width="1"/>
+    <text x="579" y="280" font-size="16" font-family="Inter,sans-serif">🔄</text>
+    <text x="571" y="296" fill="#c7d7ff" font-size="11" font-weight="700" font-family="Inter,sans-serif">Poll/Commit</text>
+    <text x="564" y="312" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Pull model (offset-based)</text>
+    <text x="564" y="326" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Commit on success</text>
+    <text x="564" y="340" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Retry on fail → at-least-1x</text>
+    <rect x="564" y="350" width="80" height="16" rx="4" fill="rgba(34,211,165,0.1)" stroke="rgba(34,211,165,0.25)" stroke-width="1"/>
+    <text x="604" y="361" fill="#6ee7d4" font-size="8.5" font-family="JetBrains Mono,monospace" text-anchor="middle">poll() / commit()</text>
+
+    <!-- ─── STORAGE ─── -->
+    <rect x="740" y="226" width="310" height="165" rx="14" fill="#0b1a14" stroke="rgba(34,211,165,0.35)" stroke-width="1.5"/>
+    <rect x="740" y="226" width="310" height="165" rx="14" fill="none" stroke="#22d3a5" stroke-width="1.5" opacity="0.1" filter="url(#glow-green)"/>
+    <text x="756" y="248" fill="#22d3a5" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif">DURABLE STORAGE — storage.py + SQLite</text>
+    <line x1="756" y1="253" x2="1030" y2="253" stroke="rgba(34,211,165,0.2)" stroke-width="1"/>
+
+    <!-- topics table -->
+    <rect x="756" y="261" width="86" height="118" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(34,211,165,0.15)" stroke-width="1"/>
+    <text x="799" y="279" fill="#6ee7d4" font-size="10" font-weight="700" font-family="JetBrains Mono,monospace" text-anchor="middle">topics</text>
+    <line x1="756" y1="283" x2="842" y2="283" stroke="rgba(34,211,165,0.12)" stroke-width="1"/>
+    <text x="764" y="298" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 name</text>
+    <text x="764" y="312" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono,monospace">   TEXT PK</text>
+    <text x="764" y="328" fill="#93c5fd" font-size="8.5" font-family="JetBrains Mono,monospace">   num_</text>
+    <text x="764" y="341" fill="#93c5fd" font-size="8.5" font-family="JetBrains Mono,monospace">   partitions</text>
+    <text x="764" y="355" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono,monospace">   INTEGER</text>
+
+    <!-- messages table -->
+    <rect x="852" y="261" width="87" height="118" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(34,211,165,0.15)" stroke-width="1"/>
+    <text x="896" y="279" fill="#6ee7d4" font-size="10" font-weight="700" font-family="JetBrains Mono,monospace" text-anchor="middle">messages</text>
+    <line x1="852" y1="283" x2="939" y2="283" stroke="rgba(34,211,165,0.12)" stroke-width="1"/>
+    <text x="860" y="298" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 topic</text>
+    <text x="860" y="311" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 partition</text>
+    <text x="860" y="324" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 offset</text>
+    <text x="860" y="337" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono,monospace">   key (TEXT)</text>
+    <text x="860" y="350" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono,monospace">   value JSON</text>
+    <text x="860" y="363" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono,monospace">   timestamp</text>
+
+    <!-- offsets table -->
+    <rect x="949" y="261" width="90" height="118" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(34,211,165,0.15)" stroke-width="1"/>
+    <text x="994" y="279" fill="#6ee7d4" font-size="10" font-weight="700" font-family="JetBrains Mono,monospace" text-anchor="middle">offsets</text>
+    <line x1="949" y1="283" x2="1039" y2="283" stroke="rgba(34,211,165,0.12)" stroke-width="1"/>
+    <text x="957" y="298" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 topic</text>
+    <text x="957" y="312" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 group</text>
+    <text x="957" y="326" fill="#fbbf24" font-size="8.5" font-family="JetBrains Mono,monospace">🔑 partition</text>
+    <text x="957" y="340" fill="#93c5fd" font-size="8.5" font-family="JetBrains Mono,monospace">   committed_</text>
+    <text x="957" y="353" fill="#93c5fd" font-size="8.5" font-family="JetBrains Mono,monospace">   offset</text>
+    <text x="957" y="366" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono,monospace">   INTEGER</text>
+
+    <!-- ─────────────────────────────────────── -->
+    <!-- ROW 3 — PARTITIONS                     -->
+    <!-- ─────────────────────────────────────── -->
+
+    <!-- Partitions area -->
+    <rect x="40" y="415" width="500" height="80" rx="12" fill="rgba(255,255,255,0.01)" stroke="rgba(99,140,255,0.15)" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="56" y="434" fill="#64748b" font-size="8.5" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif">TOPIC: user-events (3 partitions)</text>
+
+    <rect x="56" y="442" width="130" height="40" rx="8" fill="rgba(59,126,255,0.1)" stroke="rgba(59,126,255,0.4)" stroke-width="1.5"/>
+    <circle cx="72" cy="462" r="4" fill="#3b7eff"/><circle cx="72" cy="462" r="4" fill="#3b7eff" opacity="0.4"><animate attributeName="r" values="4;8;4" dur="2s" repeatCount="indefinite"/></circle>
+    <text x="84" y="458" fill="#93bbff" font-size="10.5" font-weight="700" font-family="JetBrains Mono,monospace">Partition 0</text>
+    <text x="84" y="472" fill="#64748b" font-size="9" font-family="Inter,sans-serif">A1 assigned</text>
+
+    <rect x="202" y="442" width="130" height="40" rx="8" fill="rgba(168,85,247,0.1)" stroke="rgba(168,85,247,0.4)" stroke-width="1.5"/>
+    <circle cx="218" cy="462" r="4" fill="#a855f7"/><circle cx="218" cy="462" r="4" fill="#a855f7" opacity="0.4"><animate attributeName="r" values="4;8;4" dur="2.3s" repeatCount="indefinite"/></circle>
+    <text x="230" y="458" fill="#d8b4fe" font-size="10.5" font-weight="700" font-family="JetBrains Mono,monospace">Partition 1</text>
+    <text x="230" y="472" fill="#64748b" font-size="9" font-family="Inter,sans-serif">A2 assigned</text>
+
+    <rect x="348" y="442" width="130" height="40" rx="8" fill="rgba(249,115,22,0.1)" stroke="rgba(249,115,22,0.4)" stroke-width="1.5"/>
+    <circle cx="364" cy="462" r="4" fill="#f97316"/><circle cx="364" cy="462" r="4" fill="#f97316" opacity="0.4"><animate attributeName="r" values="4;8;4" dur="1.8s" repeatCount="indefinite"/></circle>
+    <text x="376" y="458" fill="#fdba74" font-size="10.5" font-weight="700" font-family="JetBrains Mono,monospace">Partition 2</text>
+    <text x="376" y="472" fill="#64748b" font-size="9" font-family="Inter,sans-serif">A1 assigned</text>
+
+    <!-- ─────────────────────────────────────── -->
+    <!-- ROW 3 — CONSUMERS                      -->
+    <!-- ─────────────────────────────────────── -->
+
+    <!-- Analytics Group -->
+    <rect x="560" y="415" width="235" height="170" rx="12" fill="#0c1220" stroke="rgba(59,126,255,0.35)" stroke-width="1.5"/>
+    <rect x="560" y="415" width="235" height="170" rx="12" fill="none" stroke="#3b7eff" stroke-width="1.5" opacity="0.15" filter="url(#glow-blue)"/>
+    <text x="576" y="436" fill="#638cff" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif">ANALYTICS GROUP</text>
+    <rect x="680" y="424" width="80" height="16" rx="8" fill="rgba(59,126,255,0.15)" stroke="rgba(59,126,255,0.3)" stroke-width="1"/>
+    <text x="720" y="435" fill="#93bbff" font-size="8.5" font-weight="700" font-family="Inter,sans-serif" text-anchor="middle">LOAD BALANCED</text>
+
+    <!-- A1 -->
+    <rect x="576" y="445" width="205" height="60" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(59,126,255,0.15)" stroke-width="1"/>
+    <text x="594" y="466" font-size="16" font-family="Inter,sans-serif">🤖</text>
+    <text x="616" y="463" fill="#e2e8f0" font-size="11" font-weight="700" font-family="JetBrains Mono,monospace">Consumer A1</text>
+    <text x="616" y="476" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Partitions: 0, 2 · fail_rate: 0%</text>
+    <circle cx="763" cy="468" r="4" fill="#22d3a5" filter="url(#glow-green)"><animate attributeName="opacity" values="1;0.3;1" dur="1.8s" repeatCount="indefinite"/></circle>
+    <text x="752" y="480" fill="#22d3a5" font-size="8" font-family="Inter,sans-serif">LIVE</text>
+
+    <!-- A2 -->
+    <rect x="576" y="514" width="205" height="60" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(59,126,255,0.15)" stroke-width="1"/>
+    <text x="594" y="535" font-size="16" font-family="Inter,sans-serif">🤖</text>
+    <text x="616" y="532" fill="#e2e8f0" font-size="11" font-weight="700" font-family="JetBrains Mono,monospace">Consumer A2</text>
+    <text x="616" y="545" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">Partitions: 1 · fail_rate: 0%</text>
+    <circle cx="763" cy="537" r="4" fill="#22d3a5" filter="url(#glow-green)"><animate attributeName="opacity" values="1;0.3;1" dur="2.1s" repeatCount="indefinite"/></circle>
+    <text x="752" y="549" fill="#22d3a5" font-size="8" font-family="Inter,sans-serif">LIVE</text>
+
+    <!-- Notifications Group -->
+    <rect x="810" y="415" width="240" height="170" rx="12" fill="#140c1c" stroke="rgba(168,85,247,0.35)" stroke-width="1.5"/>
+    <rect x="810" y="415" width="240" height="170" rx="12" fill="none" stroke="#a855f7" stroke-width="1.5" opacity="0.15" filter="url(#glow-purple)"/>
+    <text x="826" y="436" fill="#a855f7" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter,sans-serif">NOTIFICATIONS GROUP</text>
+    <rect x="960" y="424" width="58" height="16" rx="8" fill="rgba(168,85,247,0.15)" stroke="rgba(168,85,247,0.3)" stroke-width="1"/>
+    <text x="989" y="435" fill="#d8b4fe" font-size="8.5" font-weight="700" font-family="Inter,sans-serif" text-anchor="middle">FAN-OUT</text>
+
+    <!-- N1 -->
+    <rect x="826" y="445" width="205" height="60" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(168,85,247,0.15)" stroke-width="1"/>
+    <text x="844" y="466" font-size="16" font-family="Inter,sans-serif">🔔</text>
+    <text x="866" y="463" fill="#e2e8f0" font-size="11" font-weight="700" font-family="JetBrains Mono,monospace">Consumer N1</text>
+    <text x="866" y="476" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif">All partitions · fail_rate: 18%</text>
+    <circle cx="1011" cy="468" r="4" fill="#f97316"><animate attributeName="opacity" values="1;0.3;1" dur="0.9s" repeatCount="indefinite"/></circle>
+    <text x="997" y="480" fill="#f97316" font-size="8" font-family="Inter,sans-serif">RETRY</text>
+
+    <!-- Retry note -->
+    <rect x="826" y="514" width="205" height="60" rx="8" fill="rgba(249,115,22,0.04)" stroke="rgba(249,115,22,0.2)" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="929" y="539" fill="#fdba74" font-size="11" font-weight="700" font-family="Inter,sans-serif" text-anchor="middle">At-Least-Once</text>
+    <text x="929" y="553" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif" text-anchor="middle">Offset not committed on fail</text>
+    <text x="929" y="566" fill="#64748b" font-size="9.5" font-family="Inter,sans-serif" text-anchor="middle">→ retry next poll cycle</text>
+
+    <!-- ═══════════════════════════════════════ -->
+    <!--             ARROWS / FLOWS             -->
+    <!-- ═══════════════════════════════════════ -->
+
+    <!-- WebApp → Broker (publish) -->
+    <path d="M120 166 L120 226" stroke="#3b7eff" stroke-width="1.5" marker-end="url(#arrow-blue)" class="flow-path" opacity="0.9"/>
+    <text x="124" y="200" fill="#638cff" font-size="8.5" font-family="Inter,sans-serif">publish()</text>
+
+    <!-- FastAPI → Broker -->
+    <path d="M320 166 L280 226" stroke="#f97316" stroke-width="1.5" marker-end="url(#arrow-orange)" class="flow-path" opacity="0.8"/>
+    <text x="330" y="202" fill="#f97316" font-size="8.5" font-family="Inter,sans-serif">POST /api/publish</text>
+
+    <!-- Dashboard ↔ FastAPI -->
+    <path d="M525 101 L410 101" stroke="#06b6d4" stroke-width="1.5" marker-end="url(#arrow-blue)" class="flow-path-slow" opacity="0.7"/>
+    <text x="445" y="96" fill="#67e8f9" font-size="8" font-family="Inter,sans-serif">GET /api/state</text>
+
+    <!-- Broker → Storage (write) -->
+    <path d="M720 308 L740 308" stroke="#22d3a5" stroke-width="1.5" marker-end="url(#arrow-green)" class="flow-path" opacity="0.9"/>
+    <text x="721" y="302" fill="#22d3a5" font-size="8.5" font-family="Inter,sans-serif">append()</text>
+
+    <!-- Broker → Partitions -->
+    <path d="M200 391 L121 415" stroke="#3b7eff" stroke-width="1.5" marker-end="url(#arrow-blue)" class="flow-path" opacity="0.7"/>
+    <path d="M300 391 L267 415" stroke="#a855f7" stroke-width="1.5" marker-end="url(#arrow-purple)" class="flow-path" opacity="0.7"/>
+    <path d="M400 391 L413 415" stroke="#f97316" stroke-width="1.5" marker-end="url(#arrow-orange)" class="flow-path" opacity="0.7"/>
+
+    <!-- Partitions → Analytics -->
+    <path d="M530 455 L560 468" stroke="#3b7eff" stroke-width="1.5" marker-end="url(#arrow-blue)" class="flow-path" opacity="0.7"/>
+
+    <!-- Partitions → Notifications -->
+    <path d="M530 462 L810 468" stroke="#a855f7" stroke-width="1.5" marker-end="url(#arrow-purple)" class="flow-path-slow" opacity="0.6"/>
+
+    <!-- Storage → Consumer (commit read) -->
+    <path d="M895 391 L895 415" stroke="#22d3a5" stroke-width="1" stroke-dasharray="3 3" opacity="0.4"/>
+
+  </svg>
+</div>
+
+<!-- ══════════════════ FLOW STEPS ══════════════════ -->
+<div class="divider" style="margin-top:48px;">
+  <div class="divider-line"></div>
+  <div class="divider-text">Message Lifecycle</div>
+  <div class="divider-line"></div>
+</div>
+
+<div class="steps-grid" style="margin-top:28px;">
+  <div class="step-card">
+    <div class="step-num">STEP 01</div>
+    <div class="step-title">🖊️ Produce</div>
+    <div class="step-desc">Producer creates a <code style="color:#93bbff;font-family:'JetBrains Mono',monospace;font-size:10px;">Message</code> object with <strong>topic, key, value</strong>. Key enables ordering — same key always routes to same partition.</div>
+  </div>
+  <div class="step-card">
+    <div class="step-num">STEP 02</div>
+    <div class="step-title">🔀 Route</div>
+    <div class="step-desc">Broker's <code style="color:#fdba74;font-family:'JetBrains Mono',monospace;font-size:10px;">_pick_partition()</code> runs <code style="color:#fdba74;font-family:'JetBrains Mono',monospace;font-size:10px;">stable_hash(key) % N</code> or round-robin for keyless messages. Load balanced across partitions.</div>
+  </div>
+  <div class="step-card">
+    <div class="step-num">STEP 03</div>
+    <div class="step-title">💾 Persist</div>
+    <div class="step-desc">Message is written to SQLite <code style="color:#6ee7d4;font-family:'JetBrains Mono',monospace;font-size:10px;">messages</code> table with auto-incremented <strong>offset</strong>. Durable — survives broker restarts.</div>
+  </div>
+  <div class="step-card">
+    <div class="step-num">STEP 04</div>
+    <div class="step-title">📡 Poll</div>
+    <div class="step-desc">Each Consumer polls assigned partitions at <code style="color:#d8b4fe;font-family:'JetBrains Mono',monospace;font-size:10px;">poll_interval</code>. Reads messages after its <strong>committed offset</strong> — pull model like Kafka.</div>
+  </div>
+  <div class="step-card">
+    <div class="step-num">STEP 05</div>
+    <div class="step-title">✅ Commit</div>
+    <div class="step-desc">On successful processing, consumer commits offset to <code style="color:#6ee7d4;font-family:'JetBrains Mono',monospace;font-size:10px;">offsets</code> table. On failure — offset is <strong>not committed</strong>, ensuring at-least-once delivery.</div>
+  </div>
+  <div class="step-card">
+    <div class="step-num">STEP 06</div>
+    <div class="step-title">📊 Monitor</div>
+    <div class="step-desc">FastAPI <code style="color:#fdba74;font-family:'JetBrains Mono',monospace;font-size:10px">GET /api/state</code> streams live partition data, consumer lag, throughput metrics and event logs to the dashboard.</div>
+  </div>
+</div>
+
+<!-- ══════════════════ KEY DESIGN DECISIONS ══════════════════ -->
+<div class="divider" style="margin-top:8px;">
+  <div class="divider-line"></div>
+  <div class="divider-text">Key Design Decisions</div>
+  <div class="divider-line"></div>
+</div>
+
+<div class="canvas" style="margin-top:28px;gap:16px;">
+  <div class="nodes">
+    <div class="node node-blue" style="flex:1;min-width:200px;">
+      <span class="node-icon" style="color:#3b7eff">🏗️</span>
+      <div class="node-name">Partitioned Log</div>
+      <div class="node-sub">Each topic divided into N partitions. Messages ordered within a partition. Same key → same partition → ordering guaranteed. Like Kafka's core log abstraction.</div>
+      <span class="node-tag tag-blue">Kafka-inspired</span>
+    </div>
+    <div class="node node-green" style="flex:1;min-width:200px;">
+      <span class="node-icon" style="color:#22d3a5">🗄️</span>
+      <div class="node-name">SQLite Durability</div>
+      <div class="node-sub">Single-node SQLite with thread lock. All 3 tables (topics, messages, offsets) persist to disk. Broker restart → data still available. Simulates durable log storage.</div>
+      <span class="node-tag tag-green">Durable Storage</span>
+    </div>
+    <div class="node node-purple" style="flex:1;min-width:200px;">
+      <span class="node-icon" style="color:#a855f7">🔄</span>
+      <div class="node-name">At-Least-Once</div>
+      <div class="node-sub">If consumer fails during processing, offset is NOT committed. Next poll re-delivers the same message. Ensures no message loss — may deliver duplicates (idempotency expected).</div>
+      <span class="node-tag tag-purple">Reliable Delivery</span>
+    </div>
+    <div class="node node-orange" style="flex:1;min-width:200px;">
+      <span class="node-icon" style="color:#f97316">⚖️</span>
+      <div class="node-name">Consumer Group LB</div>
+      <div class="node-sub">Analytics group: A1 + A2 share partitions (p % members). Each partition owned by exactly one consumer → load balanced. Notifications: N1 gets all partitions (fan-out).</div>
+      <span class="node-tag tag-orange">Load Balanced</span>
+    </div>
+    <div class="node node-cyan" style="flex:1;min-width:200px;">
+      <span class="node-icon" style="color:#06b6d4">🔒</span>
+      <div class="node-name">Thread Safety</div>
+      <div class="node-sub">All Storage operations protected by <code style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#67e8f9">threading.Lock()</code>. Broker uses separate lock for round-robin counter. Consumers run as daemon threads.</div>
+      <span class="node-tag tag-cyan">Concurrent Safe</span>
+    </div>
+  </div>
+</div>
+
+<!-- FOOTER -->
+<div class="footer">
+  <strong style="color:#e2e8f0">EventFlow</strong> — Pub/Sub Architecture · Built with
+  <span>FastAPI · SQLite · Python Threading</span> ·
+  Inspired by <span>Apache Kafka · Google Pub/Sub</span>
+</div>
+
+</body>
+</html>

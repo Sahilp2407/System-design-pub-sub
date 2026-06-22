@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>
+// Clear legacy service worker & cache from other localhost projects
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function(regs) {
+    if (regs.length > 0) {
+      for (var i = 0; i < regs.length; i++) {
+        regs[i].unregister();
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) {
+          Promise.all(keys.map(function(k) { return caches.delete(k); })).then(function() {
+            window.location.reload();
+          });
+        });
+      } else {
+        window.location.reload();
+      }
+    }
+  });
+}
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventFlow — Live Pub/Sub Pipeline</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F5F6FB; --surface:#FFFFFF; --surface-2:#FBFBFE;
+    --border:#E7E9F2; --border-strong:#D8DBEA;
+    --ink:#1B2233; --ink-soft:#5B6478; --ink-faint:#98A0B3;
+    --violet:#6D28D9; --violet-soft:#EDE9FE;
+    --blue:#2563EB; --blue-soft:#E4EDFF;
+    --teal:#0D9488; --teal-soft:#D6F5F0;
+    --rose:#DB2777; --rose-soft:#FCE7F3;
+    --amber:#D97706; --amber-soft:#FEF1DD;
+    --green:#16A34A; --red:#DC2626;
+    --k1:#7C3AED; --k2:#0891B2; --k3:#DB2777; --k4:#CA8A04;
+    --shadow:0 1px 2px rgba(16,24,40,.05), 0 10px 28px rgba(16,24,40,.06);
+    --shadow-sm:0 1px 2px rgba(16,24,40,.06);
+    --radius:14px; --radius-sm:10px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{
+    font-family:"Inter",system-ui,sans-serif; background:var(--bg); color:var(--ink);
+    -webkit-font-smoothing:antialiased; line-height:1.5; padding-bottom:40px;
+  }
+  h1,h2,h3{font-family:"Space Grotesk","Inter",sans-serif; margin:0;}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;}
+  button{font-family:inherit; cursor:pointer;}
+  a{color:inherit;}
+
+  /* ---------- Header ---------- */
+  header.top{
+    position:sticky; top:0; z-index:40; background:rgba(255,255,255,.86);
+    backdrop-filter:saturate(180%) blur(10px);
+    border-bottom:1px solid var(--border);
+    padding:14px 26px; display:flex; align-items:center; gap:20px; flex-wrap:wrap;
+  }
+  .brand{display:flex; align-items:center; gap:12px;}
+  .logo{width:38px; height:38px; flex:none;}
+  .brand .name{font-size:20px; font-weight:700; letter-spacing:-.02em;}
+  .brand .tag{font-size:12px; color:var(--ink-soft); margin-top:-2px;}
+  .chips{display:flex; gap:10px; margin-left:auto; flex-wrap:wrap; align-items:center;}
+  .chip{
+    background:var(--surface); border:1px solid var(--border); border-radius:12px;
+    padding:7px 13px; box-shadow:var(--shadow-sm); min-width:96px;
+  }
+  .chip .lbl{font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-faint); font-weight:600;}
+  .chip .val{font-size:19px; font-weight:700; line-height:1.1; margin-top:1px;}
+  .chip .val.mono{font-family:"JetBrains Mono",monospace; font-size:18px;}
+  .dot-live{width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; margin-right:6px;
+            box-shadow:0 0 0 0 rgba(22,163,74,.5); animation:pulseDot 2s infinite;}
+  @keyframes pulseDot{0%{box-shadow:0 0 0 0 rgba(22,163,74,.45);}70%{box-shadow:0 0 0 7px rgba(22,163,74,0);}100%{box-shadow:0 0 0 0 rgba(22,163,74,0);}}
+
+  .btn{
+    border:1px solid var(--border-strong); background:var(--surface); color:var(--ink);
+    border-radius:10px; padding:8px 14px; font-size:13px; font-weight:600; box-shadow:var(--shadow-sm);
+    transition:transform .12s ease, box-shadow .12s ease, background .15s ease;
+  }
+  .btn:hover{transform:translateY(-1px); box-shadow:0 4px 12px rgba(16,24,40,.1);}
+  .btn:active{transform:translateY(0);}
+  .btn.primary{background:var(--violet); color:#fff; border-color:var(--violet);}
+  .btn.primary:hover{background:#5b21b6;}
+  .btn.ghost{background:transparent; box-shadow:none;}
+  .btn:focus-visible{outline:3px solid var(--violet-soft); outline-offset:1px;}
+
+  /* ---------- Layout ---------- */
+  .wrap{max-width:1320px; margin:0 auto; padding:22px 26px 0;}
+  .intro{display:flex; align-items:baseline; gap:10px; margin:4px 2px 18px; flex-wrap:wrap;}
+  .intro h1{font-size:15px; font-weight:600; color:var(--ink-soft);}
+  .intro .flow{font-size:13px; color:var(--ink-faint);}
+  .intro .flow b{color:var(--violet); font-weight:600;}
+
+  .board{display:flex; align-items:stretch; gap:0; flex-wrap:nowrap;}
+  .col{display:flex; flex-direction:column;}
+  .col.producer{flex:0 0 264px;}
+  .col.broker{flex:1 1 auto; min-width:0;}
+  .col.consumers{flex:0 0 312px;}
+  .connector{flex:0 0 54px; display:flex; align-items:center; justify-content:center; position:relative;}
+  .connector svg{width:46px; height:26px; color:var(--border-strong); transition:color .25s ease;}
+  .connector.active svg{color:var(--violet);}
+  .connector .arr{transition:opacity .25s ease;}
+
+  .panel{
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:16px; display:flex; flex-direction:column; flex:1;
+  }
+  .stage-head{display:flex; align-items:center; gap:9px; margin-bottom:13px;}
+  .stage-num{
+    width:22px; height:22px; border-radius:7px; font-size:11px; font-weight:700;
+    display:grid; place-items:center; color:#fff; font-family:"JetBrains Mono",monospace;
+  }
+  .stage-head h2{font-size:14.5px; font-weight:700; letter-spacing:-.01em;}
+  .stage-head .sub{font-size:11px; color:var(--ink-faint); margin-left:auto;}
+  .num-blue{background:var(--blue);} .num-teal{background:var(--teal);} .num-rose{background:var(--rose);}
+
+  /* ---------- Producer panel ---------- */
+  .field{margin-bottom:11px;}
+  .field label{display:block; font-size:11px; font-weight:600; color:var(--ink-soft); margin-bottom:4px; letter-spacing:.01em;}
+  .field select, .field input{
+    width:100%; border:1px solid var(--border-strong); border-radius:9px; padding:8px 10px;
+    font-size:13px; font-family:inherit; background:var(--surface-2); color:var(--ink);
+  }
+  .field select:focus, .field input:focus{outline:none; border-color:var(--violet); box-shadow:0 0 0 3px var(--violet-soft);}
+  .row2{display:flex; gap:9px;} .row2>*{flex:1;}
+  .divider{height:1px; background:var(--border); margin:14px 0;}
+  .mini-title{font-size:10.5px; text-transform:uppercase; letter-spacing:.09em; color:var(--ink-faint); font-weight:700; margin-bottom:9px;}
+  .toggle{display:flex; align-items:center; gap:10px; justify-content:space-between; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-2);}
+  .toggle .t-lbl{font-size:12.5px; font-weight:600;}
+  .toggle .t-sub{font-size:11px; color:var(--ink-faint);}
+  .switch{position:relative; width:42px; height:24px; flex:none;}
+  .switch input{opacity:0; width:0; height:0;}
+  .slider{position:absolute; inset:0; background:var(--border-strong); border-radius:24px; transition:.2s;}
+  .slider:before{content:""; position:absolute; width:18px; height:18px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; box-shadow:0 1px 3px rgba(0,0,0,.2);}
+  .switch input:checked + .slider{background:var(--violet);}
+  .switch input:checked + .slider:before{transform:translateX(18px);}
+  .switch input:focus-visible + .slider{box-shadow:0 0 0 3px var(--violet-soft);}
+
+  /* ---------- Partition lanes ---------- */
+  .router{
+    display:flex; align-items:center; gap:10px; background:var(--violet-soft);
+    border:1px dashed #c4b5fd; border-radius:10px; padding:9px 12px; margin-bottom:13px;
+  }
+  .router .rtitle{font-size:12px; font-weight:700; color:var(--violet);}
+  .router .rdesc{font-size:11px; color:#6d28d9; opacity:.8;}
+  .lanes{display:grid; grid-template-columns:repeat(3,1fr); gap:11px; flex:1;}
+  .lane{background:var(--teal-soft); border:1px solid #bfe9e2; border-radius:11px; padding:10px; display:flex; flex-direction:column; min-height:300px;}
+  .lane.flash{animation:laneFlash .6s ease;}
+  @keyframes laneFlash{0%{box-shadow:0 0 0 3px rgba(13,148,136,.35);}100%{box-shadow:0 0 0 0 rgba(13,148,136,0);}}
+  .lane h3{font-size:12px; font-weight:700; color:#0f766e; display:flex; align-items:center; gap:6px;}
+  .lane .pcount{margin-left:auto; font-size:10.5px; color:#0f766e; opacity:.7; font-family:"JetBrains Mono",monospace;}
+  .lane .stack{display:flex; flex-direction:column; gap:6px; margin-top:9px; overflow-y:auto; max-height:330px; padding-right:2px;}
+  .lane .empty{font-size:11.5px; color:#5b8c86; opacity:.8; margin-top:14px; text-align:center;}
+  .msg{
+    background:#fff; border:1px solid #cdeee8; border-left:4px solid var(--kc,#0D9488);
+    border-radius:8px; padding:6px 9px; display:flex; align-items:center; gap:8px; font-size:12px;
+    box-shadow:0 1px 2px rgba(13,148,136,.08);
+  }
+  .msg.in{animation:slideIn .26s cubic-bezier(.2,.8,.2,1);}
+  @keyframes slideIn{from{opacity:0; transform:translateY(-8px) scale(.97);}to{opacity:1; transform:none;}}
+  .msg .off{font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--ink-faint); font-weight:600;}
+  .msg .key{font-family:"JetBrains Mono",monospace; font-size:11px; font-weight:700; color:var(--kc,#0D9488); background:color-mix(in srgb,var(--kc,#0D9488) 12%, #fff); padding:1px 6px; border-radius:5px;}
+  .msg .act{color:var(--ink-soft); font-weight:500;}
+
+  /* ---------- Consumer panel ---------- */
+  .group{border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:12px; background:var(--surface-2);}
+  .group:last-child{margin-bottom:0;}
+  .group .ghead{display:flex; align-items:center; gap:8px; margin-bottom:4px;}
+  .group .gname{font-size:13px; font-weight:700;}
+  .badge{font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; padding:2px 7px; border-radius:20px;}
+  .badge.fan{background:var(--amber-soft); color:var(--amber);}
+  .badge.bal{background:var(--rose-soft); color:var(--rose);}
+  .group .gdesc{font-size:11px; color:var(--ink-faint); margin-bottom:10px;}
+  .consumer{display:flex; align-items:center; gap:10px; padding:8px 9px; border-radius:9px; background:#fff; border:1px solid var(--border); margin-bottom:7px;}
+  .consumer:last-child{margin-bottom:0;}
+  .consumer.pulse{animation:cpulse .55s ease;}
+  @keyframes cpulse{0%{box-shadow:0 0 0 0 rgba(219,39,118,.35); border-color:var(--rose);}100%{box-shadow:0 0 0 8px rgba(219,39,118,0); border-color:var(--border);}}
+  .cavatar{width:30px; height:30px; border-radius:8px; background:var(--rose-soft); color:var(--rose); font-weight:700; font-size:12px; display:grid; place-items:center; font-family:"JetBrains Mono",monospace; flex:none;}
+  .cinfo{flex:1; min-width:0;}
+  .cinfo .cn{font-size:12.5px; font-weight:600;}
+  .cinfo .cp{font-size:10.5px; color:var(--ink-faint); font-family:"JetBrains Mono",monospace;}
+  .cstat{text-align:right; font-family:"JetBrains Mono",monospace;}
+  .cstat .done{font-size:14px; font-weight:700; color:var(--green);}
+  .cstat .lag{font-size:10px; color:var(--ink-faint);}
+  .cstat .lag b{color:var(--amber);}
+
+  /* ---------- Bottom: log + chart ---------- */
+  .bottom{display:grid; grid-template-columns:1.6fr 1fr; gap:18px; margin-top:18px;}
+  .logpanel .stage-head h2, .chartpanel .stage-head h2{font-size:14px;}
+  .num-slate{background:#475569;}
+  .log{
+    background:#0f1320; border-radius:10px; padding:12px 14px; height:210px; overflow-y:auto;
+    font-family:"JetBrains Mono",monospace; font-size:11.5px; line-height:1.7;
+  }
+  .log .ln{white-space:pre; opacity:0; animation:logIn .25s forwards;}
+  @keyframes logIn{to{opacity:1;}}
+  .log .ts{color:#5a6480;}
+  .log .pub{color:#a5b4fc;} .log .recv{color:#5eead4;} .log .fail{color:#fca5a5;} .log .sys{color:#fcd34d;}
+  .chartpanel .panel{height:100%;}
+  .spark{flex:1; display:flex; align-items:flex-end; gap:3px; min-height:120px; padding-top:6px;}
+  .bar{flex:1; background:linear-gradient(to top,var(--violet),#a78bfa); border-radius:3px 3px 0 0; min-height:2px; transition:height .3s ease;}
+  .legend{display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:12px; padding-top:12px; border-top:1px solid var(--border);}
+  .legend .li{display:flex; align-items:center; gap:6px; font-size:11px; color:var(--ink-soft);}
+  .legend .sw{width:11px; height:11px; border-radius:3px;}
+
+  /* flying token */
+  .fly{position:fixed; z-index:60; pointer-events:none; font-family:"JetBrains Mono",monospace;
+       font-size:11px; font-weight:700; color:#fff; padding:3px 8px; border-radius:7px;
+       box-shadow:0 6px 16px rgba(16,24,40,.25); transition:transform .55s cubic-bezier(.3,.7,.3,1), opacity .55s ease;}
+
+  .foot{text-align:center; color:var(--ink-faint); font-size:11.5px; margin-top:22px;}
+
+  @media (max-width:980px){
+    .board{flex-wrap:wrap;}
+    .col.producer,.col.broker,.col.consumers{flex:1 1 100%;}
+    .connector{flex:1 1 100%; height:36px; transform:rotate(90deg);}
+    .bottom{grid-template-columns:1fr;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important; transition:none !important;}
+  }
+</style>
+<style>
+.site-nav{display:flex;align-items:center;gap:24px;padding:0 26px;height:44px;background:#f0f2fa;border-bottom:1px solid #e2e5f0;font-size:12.5px;}
+.site-nav a{color:#5B6478;text-decoration:none;font-weight:500;transition:.2s;display:flex;align-items:center;gap:5px;}
+.site-nav a:hover{color:#1B2233}
+.site-nav a.active{color:#6D28D9;font-weight:700}
+.site-nav .snbtn{margin-left:auto;padding:5px 14px;border-radius:7px;font-size:12px;font-weight:600;text-decoration:none;background:#6D28D9;color:#fff;transition:.2s}
+.site-nav .snbtn:hover{background:#5b21b6}
+</style>
+</head>
+<body>
+
+<div class="site-nav">
+  <a href="/">⚡ EventFlow</a>
+  <a href="/">Home</a>
+  <a href="/architecture">Architecture</a>
+  <a href="/dashboard" class="active">📊 Dashboard</a>
+  <a href="/" class="snbtn">← Back to Site</a>
+</div>
+
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="1" y="1" width="38" height="38" rx="11" fill="#EDE9FE"/>
+      <circle cx="12" cy="20" r="4" fill="#6D28D9"/>
+      <circle cx="28" cy="11" r="3.4" fill="#0D9488"/>
+      <circle cx="28" cy="20" r="3.4" fill="#2563EB"/>
+      <circle cx="28" cy="29" r="3.4" fill="#DB2777"/>
+      <path d="M15.5 18.5 L25 12" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" opacity=".55"/>
+      <path d="M16 20 H24.5" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" opacity=".55"/>
+      <path d="M15.5 21.5 L25 28" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round" opacity=".55"/>
+    </svg>
+    <div>
+      <div class="name">EventFlow</div>
+      <div class="tag"><span class="dot-live"></span>Live publish–subscribe pipeline</div>
+    </div>
+  </div>
+  <div class="chips">
+    <div class="chip"><div class="lbl">Messages</div><div class="val mono" id="stTotal">0</div></div>
+    <div class="chip"><div class="lbl">Throughput</div><div class="val mono" id="stRate">0/s</div></div>
+    <div class="chip"><div class="lbl">Consumers</div><div class="val mono" id="stCons">3</div></div>
+    <button class="btn ghost" id="btnReset" title="Clear all messages and offsets">Reset</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>How an event travels the pipeline</h1>
+    <span class="flow"><b>Producer</b> publishes → <b>Router</b> picks a partition &amp; stores it → <b>Consumer groups</b> read it independently.</span>
+  </div>
+
+  <div class="board">
+    <!-- PRODUCER -->
+    <div class="col producer">
+      <div class="panel">
+        <div class="stage-head">
+          <span class="stage-num num-blue">1</span>
+          <h2>Producer</h2>
+        </div>
+        <div class="field">
+          <label for="fTopic">Topic</label>
+          <select id="fTopic"></select>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="fKey">Key (user)</label>
+            <select id="fKey">
+              <option value="user_1">user_1</option>
+              <option value="user_2">user_2</option>
+              <option value="user_3">user_3</option>
+              <option value="user_4">user_4</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fAct">Action</label>
+            <select id="fAct">
+              <option>login</option><option>click</option>
+              <option>purchase</option><option>logout</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn primary" id="btnPublish" style="width:100%">Publish event</button>
+
+        <div class="divider"></div>
+        <div class="toggle">
+          <div>
+            <div class="t-lbl">Auto-flow</div>
+            <div class="t-sub">Publish a random event every second</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="autoTog"><span class="slider"></span></label>
+        </div>
+
+        <div class="divider"></div>
+        <div class="mini-title">New topic</div>
+        <div class="row2">
+          <div class="field" style="margin-bottom:0">
+            <label for="ntName">Name</label>
+            <input id="ntName" placeholder="orders" maxlength="18">
+          </div>
+          <div class="field" style="margin-bottom:0; flex:0 0 78px">
+            <label for="ntParts">Parts</label>
+            <input id="ntParts" type="number" value="3" min="1" max="6">
+          </div>
+        </div>
+        <button class="btn" id="btnTopic" style="width:100%; margin-top:10px">Create topic</button>
+      </div>
+    </div>
+
+    <div class="connector" id="con1"><svg viewBox="0 0 46 26" fill="none"><path class="arr" d="M2 13 H38 M30 6 L40 13 L30 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+    <!-- BROKER -->
+    <div class="col broker">
+      <div class="panel">
+        <div class="stage-head">
+          <span class="stage-num num-teal">2</span>
+          <h2>Broker — Topic &amp; Partitions</h2>
+          <span class="sub" id="topicLabel">user-events</span>
+        </div>
+        <div class="router">
+          <span class="rtitle">Partition Router</span>
+          <span class="rdesc">hash(key) % partitions → same user always lands in the same partition (keeps order)</span>
+        </div>
+        <div class="lanes" id="lanes"></div>
+      </div>
+    </div>
+
+    <div class="connector" id="con2"><svg viewBox="0 0 46 26" fill="none"><path class="arr" d="M2 13 H38 M30 6 L40 13 L30 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+    <!-- CONSUMERS -->
+    <div class="col consumers">
+      <div class="panel">
+        <div class="stage-head">
+          <span class="stage-num num-rose">3</span>
+          <h2>Consumer Groups</h2>
+        </div>
+        <div id="groups"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM -->
+  <div class="bottom">
+    <div class="logpanel">
+      <div class="panel" style="height:100%">
+        <div class="stage-head"><span class="stage-num num-slate">≡</span><h2>Live activity log</h2></div>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+    <div class="chartpanel">
+      <div class="panel">
+        <div class="stage-head"><span class="stage-num num-slate">~</span><h2>Throughput</h2><span class="sub">last 24s</span></div>
+        <div class="spark" id="spark"></div>
+        <div class="legend">
+          <div class="li"><span class="sw" style="background:var(--k1)"></span>user_1</div>
+          <div class="li"><span class="sw" style="background:var(--k2)"></span>user_2</div>
+          <div class="li"><span class="sw" style="background:var(--k3)"></span>user_3</div>
+          <div class="li"><span class="sw" style="background:var(--k4)"></span>user_4</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">EventFlow · a teaching simulation of a Kafka-style pub/sub system — runs entirely in your browser.</div>
+</div>
+
+<div id="toast" style="position:fixed; bottom:20px; right:20px; z-index:100; background:#dc2626; color:#fff; padding:10px 18px; border-radius:8px; font-size:12.5px; font-weight:600; opacity:0; pointer-events:none; transition:opacity .3s ease; box-shadow:0 4px 12px rgba(0,0,0,0.15);"></div>
+
+<script>
+(function(){
+  "use strict";
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const KEY_COLORS = {user_1:"var(--k1)", user_2:"var(--k2)", user_3:"var(--k3)", user_4:"var(--k4)"};
+
+  const $ = s=>document.querySelector(s);
+  const lanesEl=$("#lanes"), groupsEl=$("#groups"), logEl=$("#log"), sparkEl=$("#spark");
+  const fTopic=$("#fTopic"), fKey=$("#fKey"), fAct=$("#fAct");
+
+  let activeTopic = null;
+  let lastTotal = 0;
+  const lastSeenOffsets = {};
+  let lastSeenEventStr = "";
+  
+  let currentThroughput = 0;
+  const sparkHistory = new Array(24).fill(0);
+
+  function now(){const d=new Date(); return d.toTimeString().slice(0,8);}
+
+  function showToast(msg) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.style.opacity = "1";
+    if (t.dataset.timeout) clearTimeout(parseInt(t.dataset.timeout));
+    const to = setTimeout(() => {
+      t.style.opacity = "0";
+    }, 3000);
+    t.dataset.timeout = to.toString();
+  }
+
+  function msgEl(m, animate){
+    const d=document.createElement("div"); d.className="msg"+(animate&&!reduce?" in":"");
+    d.style.setProperty("--kc", KEY_COLORS[m.key]||"#0D9488");
+    d.innerHTML=`<span class="off">#${m.offset}</span><span class="key">${m.key}</span><span class="act">${m.action}</span>`;
+    return d;
+  }
+
+  function renderTopicOptions(topics, current){
+    const names = topics.map(t => t.name).join(",");
+    if (fTopic.dataset.lastNames === names && fTopic.value === current) return;
+    fTopic.dataset.lastNames = names;
+    
+    fTopic.innerHTML="";
+    topics.forEach(t=>{
+      const o=document.createElement("option"); o.value=t.name; o.textContent=t.name;
+      if(t.name === current) o.selected=true;
+      fTopic.appendChild(o);
+    });
+  }
+
+  function renderLanes(apiState){
+    lanesEl.innerHTML="";
+    $("#topicLabel").textContent = apiState.current;
+    apiState.lanes.forEach(lane => {
+      const p = lane.partition;
+      const laneDiv = document.createElement("div");
+      laneDiv.className = "lane";
+      laneDiv.dataset.part = p;
+      laneDiv.innerHTML = `<h3>Partition ${p}<span class="pcount">${lane.messages.length} msg</span></h3>
+                           <div class="stack" id="stack-${p}"></div>`;
+      lanesEl.appendChild(laneDiv);
+      const stack = laneDiv.querySelector(".stack");
+      if(lane.messages.length === 0){
+        stack.innerHTML = '<div class="empty">No messages yet</div>';
+      }
+      lane.messages.forEach(m => stack.appendChild(msgEl(m, false)));
+    });
+  }
+
+  function renderGroups(apiGroups){
+    groupsEl.innerHTML="";
+    apiGroups.forEach(g=>{
+      const wrap=document.createElement("div"); wrap.className="group";
+      const badge = g.mode==="fanout" ? `<span class="badge fan">fan-out</span>` : `<span class="badge bal">load balanced</span>`;
+      const desc = g.name==="analytics"
+        ? "Members share the work — each partition goes to one consumer."
+        : "A separate group — gets its own copy of every message.";
+      
+      let rows="";
+      g.consumers.forEach(c=>{
+        rows+=`<div class="consumer" id="cs-${g.name}-${c.id}">
+          <div class="cavatar">${c.id}</div>
+          <div class="cinfo">
+            <div class="cn">Consumer ${c.id}</div>
+            <div class="cp">partitions: ${c.partitions.length ? c.partitions.join(", ") : "—"}</div>
+          </div>
+          <div class="cstat">
+            <div class="done">${c.processed}</div>
+            <div class="lag">lag <b>${c.lag}</b></div>
+          </div>
+        </div>`;
+      });
+      wrap.innerHTML=`<div class="ghead"><span class="gname">${g.name}</span>${badge}</div>
+                      <div class="gdesc">${desc}</div>${rows}`;
+      groupsEl.appendChild(wrap);
+    });
+  }
+
+  function bumpStat(el, v){ el.textContent=v; el.animate?el.animate([{transform:"scale(1.18)"},{transform:"scale(1)"}],{duration:220,easing:"ease-out"}):0; }
+
+  function appendLogLine(type, text, ts){
+    const ln=document.createElement("div"); ln.className="ln";
+    ln.innerHTML=`<span class="ts">${ts}</span> <span class="${type}">${text}</span>`;
+    logEl.appendChild(ln);
+    while(logEl.children.length>120) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop=logEl.scrollHeight;
+  }
+
+  function processEvents(apiEvents) {
+    if (apiEvents.length === 0) {
+      logEl.innerHTML = "";
+      lastSeenEventStr = "";
+      return;
+    }
+
+    let startIndex = 0;
+    if (lastSeenEventStr) {
+      const lastIdx = apiEvents.findIndex(e => `${e.ts}|${e.text}` === lastSeenEventStr);
+      if (lastIdx !== -1) {
+        startIndex = lastIdx + 1;
+      }
+    }
+
+    for (let i = startIndex; i < apiEvents.length; i++) {
+      const ev = apiEvents[i];
+      appendLogLine(ev.type, ev.text, ev.ts);
+
+      if (ev.type === "recv") {
+        const match = ev.text.match(/RECV\s+([\w\-]+)\/([\w\-]+)/);
+        if (match) {
+          const group = match[1];
+          const cid = match[2];
+          const cs = document.getElementById("cs-" + group + "-" + cid);
+          if (cs && !reduce) {
+            cs.classList.remove("pulse");
+            void cs.offsetWidth;
+            cs.classList.add("pulse");
+          }
+        }
+      }
+    }
+
+    const lastEvent = apiEvents[apiEvents.length - 1];
+    lastSeenEventStr = `${lastEvent.ts}|${lastEvent.text}`;
+  }
+
+  function fly(fromEl, toEl, key){
+    if(reduce||!fromEl||!toEl) return;
+    const a=fromEl.getBoundingClientRect(), b=toEl.getBoundingClientRect();
+    const tok=document.createElement("div"); tok.className="fly"; tok.textContent=key;
+    tok.style.background = getComputedStyle(document.documentElement).getPropertyValue(varName(key)).trim()||"#6D28D9";
+    tok.style.left=(a.left+a.width/2-18)+"px"; tok.style.top=(a.top+a.height/2-11)+"px";
+    document.body.appendChild(tok);
+    const dx=(b.left+b.width/2)-(a.left+a.width/2);
+    const dy=(b.top+30)-(a.top+a.height/2);
+    requestAnimationFrame(()=>{ tok.style.transform=`translate(${dx}px,${dy}px) scale(.85)`; tok.style.opacity="0"; });
+    setTimeout(()=>tok.remove(), 600);
+  }
+  function varName(key){return ({user_1:"--k1",user_2:"--k2",user_3:"--k3",user_4:"--k4"})[key]||"--violet";}
+
+  function pulseConnectors(){
+    [$("#con1"),$("#con2")].forEach((c,i)=>{ setTimeout(()=>{ c.classList.add("active"); setTimeout(()=>c.classList.remove("active"),350);}, i*220); });
+  }
+
+  function renderSpark(){
+    sparkEl.innerHTML=""; const max=Math.max(3,...sparkHistory);
+    sparkHistory.forEach(v=>{ const b=document.createElement("div"); b.className="bar"; b.style.height=(6+(v/max)*100)+"px"; b.title=v+" msg"; sparkEl.appendChild(b); });
+  }
+
+  async function pollData() {
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) throw new Error("HTTP error " + res.status);
+      const apiState = await res.json();
+      
+      // Update active topic and lanes
+      const resetOccurred = apiState.stats.total < lastTotal;
+      if (apiState.current !== activeTopic || resetOccurred) {
+        activeTopic = apiState.current;
+        renderLanes(apiState);
+        
+        // Reset lastSeenOffsets for this topic
+        apiState.lanes.forEach(lane => {
+          const p = lane.partition;
+          const key = `${apiState.current}:${p}`;
+          lastSeenOffsets[key] = lane.messages.length > 0 ? lane.messages[lane.messages.length - 1].offset : -1;
+        });
+        
+        if (resetOccurred) {
+          logEl.innerHTML = "";
+          lastSeenEventStr = "";
+          lastTotal = apiState.stats.total;
+        }
+      } else {
+        // Check for new messages
+        apiState.lanes.forEach(lane => {
+          const p = lane.partition;
+          const key = `${apiState.current}:${p}`;
+          const lastOff = lastSeenOffsets[key];
+          
+          if (lastOff === undefined) {
+            lastSeenOffsets[key] = lane.messages.length > 0 ? lane.messages[lane.messages.length - 1].offset : -1;
+            return;
+          }
+          
+          lane.messages.forEach(m => {
+            if (m.offset > lastOff) {
+              const stack = document.getElementById("stack-" + p);
+              if (stack) {
+                const emp = stack.querySelector(".empty");
+                if (emp) emp.remove();
+                stack.appendChild(msgEl(m, true));
+                stack.scrollTop = stack.scrollHeight;
+              }
+              
+              const laneEl = lanesEl.querySelector(`.lane[data-part="${p}"]`);
+              if (laneEl) {
+                laneEl.classList.remove("flash");
+                void laneEl.offsetWidth;
+                laneEl.classList.add("flash");
+                laneEl.querySelector(".pcount").textContent = lane.messages.length + " msg";
+                fly($("#btnPublish"), laneEl, m.key);
+              }
+              pulseConnectors();
+              lastSeenOffsets[key] = m.offset;
+            }
+          });
+        });
+      }
+      
+      // Update stats
+      if (apiState.stats.total !== lastTotal) {
+        bumpStat($("#stTotal"), apiState.stats.total);
+        lastTotal = apiState.stats.total;
+      }
+      $("#stCons").textContent = apiState.stats.consumers;
+      $("#stRate").textContent = apiState.stats.throughput + "/s";
+      currentThroughput = apiState.stats.throughput;
+      
+      // Update groups
+      renderGroups(apiState.groups);
+      
+      // Update topics options
+      renderTopicOptions(apiState.topics, apiState.current);
+      
+      // Process logs/events
+      processEvents(apiState.events);
+      
+    } catch (err) {
+      console.error("Poll failed:", err);
+      showToast("Network error: Cannot reach server");
+    }
+  }
+
+  // ---- wire up ----
+  $("#btnPublish").addEventListener("click", async () => {
+    const key = fKey.value;
+    const act = fAct.value;
+    const topic = fTopic.value;
+    
+    try {
+      const res = await fetch("/api/publish", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({topic, key, action: act})
+      });
+      if (res.ok) {
+        pollData();
+      } else {
+        showToast("Publish failed");
+      }
+    } catch(err) {
+      showToast("Publish failed: " + err.message);
+    }
+  });
+
+  fTopic.addEventListener("change", async e=>{
+    const topic = e.target.value;
+    try {
+      await fetch("/api/select", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({topic})
+      });
+      pollData();
+    } catch(err) {
+      showToast("Failed to switch topic");
+    }
+  });
+
+  $("#btnTopic").addEventListener("click", async () => {
+    const name = $("#ntName").value.trim().toLowerCase().replace(/\s+/g,"-");
+    const parts = Math.min(6, Math.max(1, parseInt($("#ntParts").value) || 3));
+    if(!name) return;
+    
+    try {
+      const res = await fetch("/api/topics", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({name, partitions: parts})
+      });
+      if (res.ok) {
+        $("#ntName").value = "";
+        await fetch("/api/select", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({topic: name})
+        });
+        pollData();
+      } else {
+        showToast("Failed to create topic");
+      }
+    } catch (err) {
+      showToast("Failed to create topic: " + err.message);
+    }
+  });
+
+  let autoTimer = null;
+  $("#autoTog").addEventListener("change", e=>{
+    if(e.target.checked){
+      appendLogLine("sys", "AUTO     started — publishing every 1s", now());
+      autoTimer = setInterval(async () => {
+        const ks = ["user_1","user_2","user_3","user_4"];
+        const as = ["login","click","purchase","logout"];
+        const key = ks[Math.floor(Math.random()*4)];
+        const act = as[Math.floor(Math.random()*4)];
+        const topic = fTopic.value;
+        
+        try {
+          await fetch("/api/publish", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({topic, key, action: act})
+          });
+        } catch (err) {
+          console.error("Auto-flow publish failed:", err);
+        }
+      }, 1000);
+    } else {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+      appendLogLine("sys", "AUTO     stopped", now());
+    }
+  });
+
+  $("#btnReset").addEventListener("click", async () => {
+    try {
+      const res = await fetch("/api/reset", { method: "POST" });
+      if (res.ok) {
+        logEl.innerHTML = "";
+        lastSeenEventStr = "";
+        lastTotal = 0;
+        for (const k in lastSeenOffsets) {
+          delete lastSeenOffsets[k];
+        }
+        pollData();
+      } else {
+        showToast("Reset failed");
+      }
+    } catch (err) {
+      showToast("Reset failed: " + err.message);
+    }
+  });
+
+  // ---- boot ----
+  pollData();
+  const pollIntervalId = setInterval(pollData, 800);
+  
+  // spark rollup
+  renderSpark();
+  const sparkIntervalId = setInterval(() => {
+    sparkHistory.shift();
+    sparkHistory.push(currentThroughput);
+    renderSpark();
+  }, 1000);
+
+  window.addEventListener("unload", () => {
+    if (pollIntervalId) clearInterval(pollIntervalId);
+    if (sparkIntervalId) clearInterval(sparkIntervalId);
+    if (autoTimer) clearInterval(autoTimer);
+  });
+})();
+</script>
+</body>
+</html>

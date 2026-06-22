@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>
+// Clear legacy service worker & cache from other localhost projects
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function(regs) {
+    if (regs.length > 0) {
+      for (var i = 0; i < regs.length; i++) {
+        regs[i].unregister();
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) {
+          Promise.all(keys.map(function(k) { return caches.delete(k); })).then(function() {
+            window.location.reload();
+          });
+        });
+      } else {
+        window.location.reload();
+      }
+    }
+  });
+}
+</script>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Architecture — EventFlow Pub/Sub System</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --white:#ffffff;
+  --bg:#f8faff;
+  --bg2:#f0f4ff;
+  --surface:#ffffff;
+  --border:#e4eaf8;
+  --border2:#d0d8f0;
+  --blue:#4361ee;
+  --blue-light:#eef1ff;
+  --blue-mid:#c7d2fe;
+  --purple:#7c3aed;
+  --purple-light:#f5f0ff;
+  --green:#059669;
+  --green-light:#ecfdf5;
+  --orange:#ea580c;
+  --orange-light:#fff7ed;
+  --pink:#db2777;
+  --pink-light:#fdf2f8;
+  --cyan:#0891b2;
+  --cyan-light:#ecfeff;
+  --text:#0f172a;
+  --text2:#334155;
+  --muted:#64748b;
+  --dim:#94a3b8;
+  --shadow-sm:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+  --shadow:0 4px 16px rgba(15, 23, 42, 0.04), 0 1px 4px rgba(15, 23, 42, 0.02);
+  --shadow-lg:0 16px 48px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --shadow-xl:0 32px 80px rgba(15, 23, 42, 0.1), 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+html{scroll-behavior:smooth}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);overflow-x:hidden}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:#f1f5f9}
+::-webkit-scrollbar-thumb{background:#c7d2fe;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#818cf8}
+
+nav{
+  position:fixed;inset:0 0 auto;z-index:200;height:60px;
+  display:flex;align-items:center;justify-content:space-between;padding:0 40px;
+  background:rgba(255,255,255,0.85);backdrop-filter:blur(24px) saturate(180%);
+  border-bottom:1px solid var(--border);
+  box-shadow:0 1px 0 rgba(15,23,42,.04);
+}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+.logo-mark{width:32px;height:32px;border-radius:9px;font-size:15px;background:linear-gradient(135deg,#4361ee,#7c3aed);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(67,97,238,.35)}
+.logo-text{font-size:15px;font-weight:800;letter-spacing:-.3px;color:var(--text)}
+.nav-mid{display:flex;gap:28px}
+.nav-mid a{font-size:13px;font-weight:500;color:var(--muted);text-decoration:none;transition:.2s}
+.nav-mid a:hover,.nav-mid a.active{color:var(--text)}
+.nbtn{padding:7px 18px;border-radius:8px;font-size:12px;font-weight:600;text-decoration:none;transition:.25s}
+.nbtn-ghost{border:1px solid var(--border2);color:var(--text2);background:var(--white);box-shadow:var(--shadow-sm)}
+.nbtn-ghost:hover{border-color:var(--blue-mid);background:var(--blue-light);color:var(--blue)}
+.nbtn-fill{background:linear-gradient(135deg,#4361ee,#7c3aed);color:#fff;border:none;box-shadow:0 4px 14px rgba(67,97,238,.35)}
+.nbtn-fill:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(67,97,238,.45)}
+
+/* PAGE HEADER */
+.page-header{
+  padding:120px 40px 60px;text-align:center;position:relative;overflow:hidden;
+  background:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(67,97,238,.08),transparent 60%);
+}
+.page-badge{
+  display:inline-flex;align-items:center;gap:7px;
+  background:var(--blue-light);border:1.5px solid var(--blue-mid);
+  color:var(--blue);font-size:11px;font-weight:700;letter-spacing:.8px;
+  padding:5px 14px;border-radius:100px;margin-bottom:22px;
+  box-shadow:0 2px 8px rgba(67,97,238,.12);
+}
+.page-title{
+  font-size:clamp(30px,5vw,60px);font-weight:900;letter-spacing:-2px;margin-bottom:14px;
+  background:linear-gradient(135deg,#0f172a 30%,#4361ee 70%,#7c3aed 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.page-sub{font-size:15px;color:var(--muted);max-width:520px;margin:0 auto;line-height:1.7}
+
+/* DIAGRAM SECTION */
+.diag-section{padding:0 40px 80px}
+.ctr{max-width:1200px;margin:0 auto}
+
+/* DIAGRAM WINDOW */
+.dwindow{
+  border-radius:20px;border:1px solid var(--border);
+  background:var(--white);overflow:hidden;
+  box-shadow:var(--shadow-xl);
+}
+.dtitlebar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 22px;background:var(--bg2);
+  border-bottom:1px solid var(--border);
+}
+.wdots{display:flex;gap:7px}
+.wd{width:12px;height:12px;border-radius:50%}
+.wd-r{background:#ef4444}.wd-y{background:#eab308}.wd-g{background:#22c55e}
+.wlabel{font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--muted)}
+.dbody{padding:40px;background:var(--white)}
+
+/* SVG DIAGRAM */
+.arch-svg{width:100%;height:auto;display:block}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes dash2{to{stroke-dashoffset:-16}}
+@keyframes pulse{0%,100%{opacity:1;r:4}50%{opacity:.4;r:2}}
+@keyframes glow{0%,100%{opacity:.6}50%{opacity:1}}
+.fp{stroke-dasharray:8 4;animation:dash 1.4s linear infinite}
+.fp2{stroke-dasharray:6 4;animation:dash 2s linear infinite}
+.fp3{stroke-dasharray:4 4;animation:dash2 1s linear infinite}
+
+/* LEGEND */
+.legend{
+  display:flex;gap:24px;flex-wrap:wrap;justify-content:center;
+  padding:20px;background:var(--bg2);
+  border-top:1px solid var(--border);
+}
+.leg-item{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-weight:500}
+.leg-dot{width:10px;height:10px;border-radius:3px}
+
+/* STEPS GRID */
+.sg-section{padding:60px 40px 80px}
+.sg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.sg-card{
+  background:var(--white);border:1.5px solid var(--border);border-radius:14px;padding:22px;
+  transition:.25s;cursor:default;
+  box-shadow:var(--shadow);
+}
+.sg-card:hover{transform:translateY(-4px);border-color:var(--blue-mid);box-shadow:var(--shadow-lg)}
+.sgn{font-size:10.5px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--blue);margin-bottom:7px;opacity:.8}
+.sgt{font-size:14px;font-weight:700;margin-bottom:7px;color:var(--text)}
+.sgd{font-size:12px;color:var(--muted);line-height:1.6}
+
+/* DESIGN TABLE */
+.dt-section{padding:0 40px 80px}
+.dt-table{width:100%;border-collapse:collapse}
+.dt-table th{text-align:left;padding:12px 16px;font-size:10.5px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border)}
+.dt-table td{padding:14px 16px;font-size:13px;border-bottom:1px solid var(--border);vertical-align:top}
+.dt-table tr:last-child td{border-bottom:none}
+.dt-table tr:hover td{background:var(--bg2)}
+.dt-comp{font-weight:700;color:var(--text)}
+.dt-pattern{color:var(--blue);font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600}
+.dt-real{color:var(--muted)}
+.dt-badge{display:inline-block;padding:3px 9px;border-radius:6px;font-size:10px;font-weight:600}
+
+footer{border-top:1px solid var(--border);padding:32px 40px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;background:var(--white)}
+.ftxt{font-size:12px;color:var(--muted)}
+.flinks{display:flex;gap:20px}
+.flinks a{font-size:12px;color:var(--muted);text-decoration:none;transition:.2s}
+.flinks a:hover{color:var(--text)}
+
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .6s}
+.reveal.on{opacity:1;transform:translateY(0)}
+
+@media(max-width:768px){nav{padding:0 16px}.nav-mid{display:none}.page-header,.diag-section,.sg-section,.dt-section{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="index.html" class="logo">
+    <div class="logo-mark">⚡</div>
+    <span class="logo-text">EventFlow</span>
+  </a>
+  <div class="nav-mid">
+    <a href="index.html">Home</a>
+    <a href="index.html#features">Features</a>
+    <a href="architecture.html" class="active">Architecture</a>
+    <a href="/dashboard">Dashboard</a>
+  </div>
+  <div style="display:flex;gap:8px">
+    <a href="index.html" class="nbtn nbtn-ghost">← Home</a>
+    <a href="/dashboard" class="nbtn nbtn-fill">Live Demo →</a>
+  </div>
+</nav>
+
+<!-- PAGE HEADER -->
+<div class="page-header">
+  <div class="page-badge">🗺️ System Architecture</div>
+  <h1 class="page-title">EventFlow Architecture</h1>
+  <p class="page-sub">A visual deep-dive into the complete pub/sub pipeline — from producers through the broker core to consumer groups and durable storage.</p>
+</div>
+
+<!-- MAIN DIAGRAM -->
+<div class="diag-section">
+  <div class="ctr">
+    <div class="dwindow reveal">
+      <div class="dtitlebar">
+        <div class="wdots"><div class="wd wd-r"></div><div class="wd wd-y"></div><div class="wd wd-g"></div></div>
+        <div class="wlabel">eventflow — full system architecture diagram</div>
+        <div style="font-size:10px;color:var(--muted)">hover to explore</div>
+      </div>
+      <div class="dbody">
+        <svg class="arch-svg" viewBox="0 0 1100 640" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="gb"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="gg"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="gp"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <marker id="ab" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3z" fill="#4361ee"/></marker>
+            <marker id="ag" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3z" fill="#059669"/></marker>
+            <marker id="ap" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3z" fill="#7c3aed"/></marker>
+            <marker id="ao" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3z" fill="#ea580c"/></marker>
+            <linearGradient id="bgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f8faff"/><stop offset="100%" stop-color="#f0f4ff"/></linearGradient>
+          </defs>
+
+          <!-- Background -->
+          <rect width="1100" height="640" rx="16" fill="url(#bgg)" stroke="var(--border)" stroke-width="1"/>
+
+          <!-- Subtle grid -->
+          <line x1="0" y1="208" x2="1100" y2="208" stroke="rgba(67,97,238,.06)" stroke-width="1"/>
+          <line x1="0" y1="424" x2="1100" y2="424" stroke="rgba(67,97,238,.06)" stroke-width="1"/>
+
+          <!-- ─── ROW LABELS ─── -->
+          <rect x="0" y="50" width="28" height="158" rx="0" fill="rgba(67,97,238,.04)"/>
+          <text x="14" y="130" fill="var(--blue)" font-size="8.5" font-weight="700" letter-spacing="2" font-family="Inter" text-anchor="middle" transform="rotate(-90,14,130)">PRODUCERS / API</text>
+          <rect x="0" y="218" width="28" height="196" rx="0" fill="rgba(67,97,238,.02)"/>
+          <text x="14" y="316" fill="var(--muted)" font-size="8.5" font-weight="700" letter-spacing="2" font-family="Inter" text-anchor="middle" transform="rotate(-90,14,316)">BROKER CORE</text>
+          <rect x="0" y="430" width="28" height="190" rx="0" fill="rgba(124,58,237,.03)"/>
+          <text x="14" y="525" fill="var(--purple)" font-size="8.5" font-weight="700" letter-spacing="2" font-family="Inter" text-anchor="middle" transform="rotate(-90,14,525)">CONSUMERS</text>
+
+          <!-- ══════════════════════════════════════ -->
+          <!--        ROW 1: PRODUCERS & API          -->
+          <!-- ══════════════════════════════════════ -->
+
+          <!-- Web Producer -->
+          <rect x="38" y="40" width="152" height="140" rx="12" fill="#ffffff" stroke="var(--border2)" stroke-width="1.5"/>
+          <text x="68" y="75" font-size="26">🖥️</text>
+          <text x="62" y="100" fill="var(--text)" font-size="12.5" font-weight="700" font-family="Inter">Web Producer</text>
+          <text x="62" y="116" fill="var(--muted)" font-size="10" font-family="Inter">Publishes events</text>
+          <rect x="54" y="130" width="88" height="18" rx="5" fill="var(--blue-light)" stroke="var(--blue-mid)" stroke-width="1"/>
+          <text x="98" y="142" fill="var(--blue)" font-size="9" font-family="JetBrains Mono" font-weight="600" text-anchor="middle">producer.py</text>
+          <!-- glow -->
+          <rect x="38" y="40" width="152" height="140" rx="12" fill="none" stroke="#4361ee" stroke-width="1.5" opacity="0.05" filter="url(#gb)"/>
+
+          <!-- FastAPI -->
+          <rect x="216" y="40" width="172" height="140" rx="12" fill="#ffffff" stroke="rgba(234,88,12,.35)" stroke-width="1.5"/>
+          <text x="248" y="75" font-size="26">⚡</text>
+          <text x="244" y="100" fill="var(--text)" font-size="12.5" font-weight="700" font-family="Inter">FastAPI :8000</text>
+          <text x="244" y="116" fill="var(--muted)" font-size="10" font-family="Inter">REST bridge + UI host</text>
+          <rect x="236" y="130" width="66" height="18" rx="5" fill="var(--orange-light)" stroke="#fed7aa" stroke-width="1"/>
+          <text x="269" y="142" fill="var(--orange)" font-size="9" font-family="JetBrains Mono" font-weight="600" text-anchor="middle">api.py</text>
+          <rect x="310" y="130" width="58" height="18" rx="5" fill="var(--cyan-light)" stroke="#a5f3fc" stroke-width="1"/>
+          <text x="339" y="142" fill="var(--cyan)" font-size="9" font-family="JetBrains Mono" font-weight="600" text-anchor="middle">:8000</text>
+
+          <!-- Dashboard -->
+          <rect x="414" y="40" width="172" height="140" rx="12" fill="#ffffff" stroke="rgba(8,145,178,.35)" stroke-width="1.5"/>
+          <text x="448" y="75" font-size="26">📊</text>
+          <text x="444" y="100" fill="var(--text)" font-size="12.5" font-weight="700" font-family="Inter">Live Dashboard</text>
+          <text x="444" y="116" fill="var(--muted)" font-size="10" font-family="Inter">Metrics &amp; event log UI</text>
+          <rect x="436" y="130" width="108" height="18" rx="5" fill="var(--cyan-light)" stroke="#a5f3fc" stroke-width="1"/>
+          <text x="490" y="142" fill="var(--cyan)" font-size="9" font-family="JetBrains Mono" font-weight="600" text-anchor="middle">dashboard.html</text>
+
+          <!-- Message -->
+          <rect x="612" y="40" width="160" height="140" rx="12" fill="#ffffff" stroke="rgba(234,88,12,.3)" stroke-width="1.5"/>
+          <text x="646" y="75" font-size="26">📦</text>
+          <text x="640" y="100" fill="var(--text)" font-size="12.5" font-weight="700" font-family="Inter">Message</text>
+          <text x="640" y="116" fill="var(--muted)" font-size="10" font-family="Inter">Event dataclass</text>
+          <text x="632" y="136" fill="var(--text2)" font-size="9.5" font-family="JetBrains Mono">topic · key · value</text>
+          <text x="632" y="152" fill="var(--text2)" font-size="9.5" font-family="JetBrains Mono">partition · offset · id</text>
+
+          <!-- Demo Runner -->
+          <rect x="800" y="40" width="262" height="140" rx="12" fill="#ffffff" stroke="rgba(5,150,105,.3)" stroke-width="1.5"/>
+          <text x="840" y="75" font-size="26">🚀</text>
+          <text x="834" y="100" fill="var(--text)" font-size="12.5" font-weight="700" font-family="Inter">Demo Runner</text>
+          <text x="834" y="116" fill="var(--muted)" font-size="10" font-family="Inter">Standalone simulation + durability proof</text>
+          <rect x="826" y="130" width="68" height="18" rx="5" fill="var(--green-light)" stroke="#a7f3d0" stroke-width="1"/>
+          <text x="860" y="142" fill="var(--green)" font-size="9" font-family="JetBrains Mono" font-weight="600" text-anchor="middle">main.py</text>
+
+          <!-- ══════════════════════════════════════ -->
+          <!--          ROW 2: BROKER CORE            -->
+          <!-- ══════════════════════════════════════ -->
+
+          <!-- Broker big box -->
+          <rect x="38" y="220" width="668" height="176" rx="14" fill="#ffffff" stroke="rgba(67,97,238,.3)" stroke-width="1.5"/>
+          <text x="56" y="242" fill="var(--blue)" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter">BROKER CORE — broker.py</text>
+          <line x1="56" y1="247" x2="686" y2="247" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+
+          <!-- Module: Topic Manager -->
+          <rect x="54" y="256" width="148" height="124" rx="10" fill="var(--bg)" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+          <text x="80" y="278" font-size="17">📁</text>
+          <text x="71" y="294" fill="var(--text)" font-size="11" font-weight="700" font-family="Inter">Topic Manager</text>
+          <text x="64" y="310" fill="var(--muted)" font-size="9.5" font-family="Inter">Create topics + N partitions</text>
+          <text x="64" y="324" fill="var(--muted)" font-size="9.5" font-family="Inter">INSERT OR IGNORE into DB</text>
+          <rect x="64" y="336" width="110" height="16" rx="4" fill="var(--blue-light)" stroke="var(--blue-mid)" stroke-width="1"/>
+          <text x="119" y="347" fill="var(--blue)" font-size="8.5" font-family="JetBrains Mono" text-anchor="middle">create_topic()</text>
+          <text x="64" y="369" fill="var(--text2)" font-size="9" font-family="Inter">2 topics: user-events, orders</text>
+
+          <!-- Module: Partition Router -->
+          <rect x="212" y="256" width="155" height="124" rx="10" fill="var(--bg)" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+          <text x="240" y="278" font-size="17">🔀</text>
+          <text x="228" y="294" fill="var(--text)" font-size="11" font-weight="700" font-family="Inter">Partition Router</text>
+          <text x="220" y="310" fill="var(--muted)" font-size="9.5" font-family="Inter">Key → stable_hash(k) % N</text>
+          <text x="220" y="324" fill="var(--muted)" font-size="9.5" font-family="Inter">No key → round-robin ++</text>
+          <text x="220" y="338" fill="var(--muted)" font-size="9.5" font-family="Inter">Ordering guaranteed ✓</text>
+          <rect x="220" y="352" width="128" height="16" rx="4" fill="var(--orange-light)" stroke="#fed7aa" stroke-width="1"/>
+          <text x="284" y="363" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono" text-anchor="middle">_pick_partition()</text>
+
+          <!-- Module: Group Manager -->
+          <rect x="378" y="256" width="152" height="124" rx="10" fill="var(--bg)" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+          <text x="406" y="278" font-size="17">👥</text>
+          <text x="396" y="294" fill="var(--text)" font-size="11" font-weight="700" font-family="Inter">Group Manager</text>
+          <text x="388" y="310" fill="var(--muted)" font-size="9.5" font-family="Inter">Consumer group registry</text>
+          <text x="388" y="324" fill="var(--muted)" font-size="9.5" font-family="Inter">p % len(members) → LB</text>
+          <text x="388" y="338" fill="var(--muted)" font-size="9.5" font-family="Inter">Rebalance on each poll</text>
+          <rect x="388" y="352" width="128" height="16" rx="4" fill="var(--purple-light)" stroke="#ddd6fe" stroke-width="1"/>
+          <text x="452" y="363" fill="var(--purple)" font-size="8.5" font-family="JetBrains Mono" text-anchor="middle">get_assignment()</text>
+
+          <!-- Module: Poll/Commit -->
+          <rect x="540" y="256" width="152" height="124" rx="10" fill="var(--bg)" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+          <text x="568" y="278" font-size="17">🔄</text>
+          <text x="558" y="294" fill="var(--text)" font-size="11" font-weight="700" font-family="Inter">Poll / Commit</text>
+          <text x="550" y="310" fill="var(--muted)" font-size="9.5" font-family="Inter">Pull model (offset-based)</text>
+          <text x="550" y="324" fill="var(--muted)" font-size="9.5" font-family="Inter">Commit only on success</text>
+          <text x="550" y="338" fill="var(--muted)" font-size="9.5" font-family="Inter">at-least-once delivery ✓</text>
+          <rect x="550" y="352" width="128" height="16" rx="4" fill="var(--green-light)" stroke="#a7f3d0" stroke-width="1"/>
+          <text x="614" y="363" fill="var(--green)" font-size="8.5" font-family="JetBrains Mono" text-anchor="middle">poll() / commit()</text>
+
+          <!-- STORAGE -->
+          <rect x="726" y="220" width="336" height="176" rx="14" fill="#ffffff" stroke="rgba(5,150,105,.3)" stroke-width="1.5"/>
+          <text x="744" y="242" fill="var(--green)" font-size="9" font-weight="700" letter-spacing="2" font-family="Inter">DURABLE STORAGE — storage.py + SQLite</text>
+          <line x1="744" y1="247" x2="1042" y2="247" stroke="rgba(5,150,105,.12)" stroke-width="1"/>
+
+          <!-- topics table -->
+          <rect x="742" y="256" width="90" height="128" rx="8" fill="var(--bg)" stroke="rgba(5,150,105,.12)" stroke-width="1"/>
+          <text x="787" y="272" fill="var(--green)" font-size="10" font-weight="700" font-family="JetBrains Mono" text-anchor="middle">topics</text>
+          <line x1="742" y1="276" x2="832" y2="276" stroke="rgba(5,150,105,.1)" stroke-width="1"/>
+          <text x="750" y="292" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 name TEXT PK</text>
+          <text x="750" y="308" fill="var(--text)" font-size="8.5" font-family="JetBrains Mono">   num_partitions</text>
+          <text x="750" y="322" fill="var(--muted)" font-size="8.5" font-family="JetBrains Mono">   INTEGER</text>
+
+          <!-- messages table -->
+          <rect x="844" y="256" width="92" height="128" rx="8" fill="var(--bg)" stroke="rgba(5,150,105,.12)" stroke-width="1"/>
+          <text x="890" y="272" fill="var(--green)" font-size="10" font-weight="700" font-family="JetBrains Mono" text-anchor="middle">messages</text>
+          <line x1="844" y1="276" x2="936" y2="276" stroke="rgba(5,150,105,.1)" stroke-width="1"/>
+          <text x="852" y="292" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 topic</text>
+          <text x="852" y="305" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 partition</text>
+          <text x="852" y="318" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 offset</text>
+          <text x="852" y="331" fill="var(--text2)" font-size="8.5" font-family="JetBrains Mono">   key TEXT</text>
+          <text x="852" y="344" fill="var(--text2)" font-size="8.5" font-family="JetBrains Mono">   value JSON</text>
+          <text x="852" y="357" fill="var(--muted)" font-size="8.5" font-family="JetBrains Mono">   timestamp</text>
+          <text x="852" y="372" fill="var(--muted)" font-size="8.5" font-family="JetBrains Mono">   message_id</text>
+
+          <!-- offsets table -->
+          <rect x="948" y="256" width="100" height="128" rx="8" fill="var(--bg)" stroke="rgba(5,150,105,.12)" stroke-width="1"/>
+          <text x="998" y="272" fill="var(--green)" font-size="10" font-weight="700" font-family="JetBrains Mono" text-anchor="middle">offsets</text>
+          <line x1="948" y1="276" x2="1048" y2="276" stroke="rgba(5,150,105,.1)" stroke-width="1"/>
+          <text x="956" y="292" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 topic</text>
+          <text x="956" y="305" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 group</text>
+          <text x="956" y="318" fill="var(--orange)" font-size="8.5" font-family="JetBrains Mono">🔑 partition</text>
+          <text x="956" y="334" fill="var(--text2)" font-size="8.5" font-family="JetBrains Mono">   committed_</text>
+          <text x="956" y="347" fill="var(--text2)" font-size="8.5" font-family="JetBrains Mono">   offset INT</text>
+
+          <!-- ══════════════════════════════════════ -->
+          <!--       ROW 3: PARTITIONS + CONSUMERS    -->
+          <!-- ══════════════════════════════════════ -->
+
+          <!-- Partitions -->
+          <rect x="38" y="436" width="480" height="82" rx="12" fill="rgba(67,97,238,.01)" stroke="rgba(67,97,238,.12)" stroke-width="1" stroke-dasharray="4 3"/>
+          <text x="54" y="456" fill="var(--muted)" font-size="8" font-weight="700" letter-spacing="2" font-family="Inter">TOPIC: user-events — 3 PARTITIONS</text>
+          <rect x="54" y="462" width="128" height="42" rx="8" fill="var(--blue-light)" stroke="var(--blue-mid)" stroke-width="1.5"/>
+          <circle cx="70" cy="483" r="5" fill="var(--blue)" filter="url(#gb)"><animate attributeName="opacity" values="1;.3;1" dur="2s" repeatCount="indefinite"/></circle>
+          <text x="82" y="480" fill="var(--blue)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">P-0</text>
+          <text x="82" y="494" fill="var(--muted)" font-size="9" font-family="Inter">→ Consumer A1</text>
+          <rect x="196" y="462" width="128" height="42" rx="8" fill="var(--purple-light)" stroke="#ddd6fe" stroke-width="1.5"/>
+          <circle cx="212" cy="483" r="5" fill="var(--purple)" filter="url(#gp)"><animate attributeName="opacity" values="1;.3;1" dur="2.4s" repeatCount="indefinite"/></circle>
+          <text x="224" y="480" fill="var(--purple)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">P-1</text>
+          <text x="224" y="494" fill="var(--muted)" font-size="9" font-family="Inter">→ Consumer A2</text>
+          <rect x="338" y="462" width="128" height="42" rx="8" fill="var(--orange-light)" stroke="#fed7aa" stroke-width="1.5"/>
+          <circle cx="354" cy="483" r="5" fill="var(--orange)"><animate attributeName="opacity" values="1;.3;1" dur="1.8s" repeatCount="indefinite"/></circle>
+          <text x="366" y="480" fill="var(--orange)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">P-2</text>
+          <text x="366" y="494" fill="var(--muted)" font-size="9" font-family="Inter">→ Consumer A1</text>
+
+          <!-- Analytics group -->
+          <rect x="538" y="432" width="242" height="180" rx="13" fill="#ffffff" stroke="rgba(67,97,238,.3)" stroke-width="1.5"/>
+          <text x="554" y="452" fill="var(--blue)" font-size="8.5" font-weight="700" letter-spacing="2" font-family="Inter">ANALYTICS GROUP</text>
+          <rect x="672" y="440" width="88" height="16" rx="8" fill="var(--blue-light)" stroke="var(--blue-mid)" stroke-width="1"/>
+          <text x="716" y="451" fill="var(--blue)" font-size="8" font-weight="700" font-family="Inter" text-anchor="middle">LOAD BALANCED</text>
+          <!-- A1 -->
+          <rect x="554" y="462" width="208" height="62" rx="8" fill="var(--bg)" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+          <text x="572" y="487" font-size="17">🤖</text>
+          <text x="596" y="484" fill="var(--text)" font-size="11.5" font-weight="700" font-family="JetBrains Mono">Consumer A1</text>
+          <text x="596" y="498" fill="var(--muted)" font-size="9.5" font-family="Inter">Partitions: 0, 2 · fail_rate: 0%</text>
+          <circle cx="748" cy="484" r="5" fill="#22c55e"><animate attributeName="opacity" values="1;.3;1" dur="1.8s" repeatCount="indefinite"/></circle>
+          <text x="736" y="497" fill="#22c55e" font-size="8" font-family="Inter">LIVE</text>
+          <!-- A2 -->
+          <rect x="554" y="534" width="208" height="62" rx="8" fill="var(--bg)" stroke="rgba(67,97,238,.12)" stroke-width="1"/>
+          <text x="572" y="559" font-size="17">🤖</text>
+          <text x="596" y="556" fill="var(--text)" font-size="11.5" font-weight="700" font-family="JetBrains Mono">Consumer A2</text>
+          <text x="596" y="570" fill="var(--muted)" font-size="9.5" font-family="Inter">Partition: 1 · fail_rate: 0%</text>
+          <circle cx="748" cy="556" r="5" fill="#22c55e"><animate attributeName="opacity" values="1;.3;1" dur="2.2s" repeatCount="indefinite"/></circle>
+          <text x="736" y="569" fill="#22c55e" font-size="8" font-family="Inter">LIVE</text>
+
+          <!-- Notifications group -->
+          <rect x="800" y="432" width="262" height="180" rx="13" fill="#ffffff" stroke="rgba(124,58,237,.3)" stroke-width="1.5"/>
+          <text x="816" y="452" fill="var(--purple)" font-size="8.5" font-weight="700" letter-spacing="2" font-family="Inter">NOTIFICATIONS GROUP</text>
+          <rect x="964" y="440" width="74" height="16" rx="8" fill="var(--purple-light)" stroke="#ddd6fe" stroke-width="1"/>
+          <text x="1001" y="451" fill="var(--purple)" font-size="8" font-weight="700" font-family="Inter" text-anchor="middle">FAN-OUT</text>
+          <!-- N1 -->
+          <rect x="816" y="462" width="228" height="62" rx="8" fill="var(--bg)" stroke="rgba(124,58,237,.12)" stroke-width="1"/>
+          <text x="834" y="487" font-size="17">🔔</text>
+          <text x="858" y="484" fill="var(--text)" font-size="11.5" font-weight="700" font-family="JetBrains Mono">Consumer N1</text>
+          <text x="858" y="498" fill="var(--muted)" font-size="9.5" font-family="Inter">All partitions · fail_rate: 18%</text>
+          <circle cx="1026" cy="484" r="5" fill="var(--orange)"><animate attributeName="opacity" values="1;.3;1" dur=".9s" repeatCount="indefinite"/></circle>
+          <text x="1010" y="497" fill="var(--orange)" font-size="8" font-family="Inter">RETRY</text>
+          <!-- at-least-once note -->
+          <rect x="816" y="534" width="228" height="62" rx="8" fill="var(--orange-light)" stroke="#fed7aa" stroke-width="1" stroke-dasharray="4 3"/>
+          <text x="930" y="558" fill="var(--orange)" font-size="11" font-weight="700" font-family="Inter" text-anchor="middle">At-Least-Once</text>
+          <text x="930" y="572" fill="var(--muted)" font-size="9.5" font-family="Inter" text-anchor="middle">Offset not committed → retry next poll</text>
+
+          <!-- ══════════════════ ARROWS ══════════════════ -->
+          <!-- Producer → Broker -->
+          <path d="M114 180 L114 220" stroke="var(--blue)" stroke-width="1.5" marker-end="url(#ab)" class="fp" opacity=".85"/>
+          <text x="118" y="206" fill="var(--blue)" font-size="8.5" font-family="Inter" font-weight="600">publish()</text>
+          <!-- FastAPI → Broker -->
+          <path d="M302 180 L270 220" stroke="var(--orange)" stroke-width="1.5" marker-end="url(#ao)" class="fp" opacity=".75"/>
+          <text x="312" y="207" fill="var(--orange)" font-size="8.5" font-family="Inter" font-weight="600">POST /publish</text>
+          <!-- Dashboard ↔ FastAPI -->
+          <path d="M500 110 L388 110" stroke="var(--cyan)" stroke-width="1.5" marker-end="url(#ab)" class="fp2" opacity=".65"/>
+          <text x="420" y="105" fill="var(--cyan)" font-size="8" font-family="Inter" font-weight="600">GET /api/state</text>
+          <!-- Broker → Storage -->
+          <path d="M706 308 L726 308" stroke="var(--green)" stroke-width="1.5" marker-end="url(#ag)" class="fp" opacity=".9"/>
+          <text x="707" y="302" fill="var(--green)" font-size="8.5" font-family="Inter" font-weight="600">append()</text>
+          <!-- Broker → Partitions -->
+          <path d="M178 396 L118 436" stroke="var(--blue)" stroke-width="1.5" marker-end="url(#ab)" class="fp" opacity=".7"/>
+          <path d="M290 396 L260 436" stroke="var(--purple)" stroke-width="1.5" marker-end="url(#ap)" class="fp" opacity=".7"/>
+          <path d="M400 396 L402 436" stroke="var(--orange)" stroke-width="1.5" marker-end="url(#ao)" class="fp" opacity=".7"/>
+          <!-- Partitions → Analytics -->
+          <path d="M518 475 L538 483" stroke="var(--blue)" stroke-width="1.5" marker-end="url(#ab)" class="fp" opacity=".7"/>
+          <!-- Partitions → Notifications (fan-out) -->
+          <path d="M518 477 L800 484" stroke="var(--purple)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#ap)" opacity=".5"/>
+          <!-- Storage commit back -->
+          <path d="M894 396 L894 432" stroke="var(--green)" stroke-width="1" stroke-dasharray="3 3" opacity=".35"/>
+        </svg>
+      </div>
+      <div class="legend">
+        <div class="leg-item"><div class="leg-dot" style="background:var(--blue)"></div>Producer / Broker</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--green)"></div>Storage / SQLite</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--purple)"></div>Consumer Groups</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--orange)"></div>API / FastAPI</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--cyan)"></div>Dashboard</div>
+        <div class="leg-item" style="gap:6px"><div style="width:22px;height:2px;background:repeating-linear-gradient(90deg,var(--purple) 0,var(--purple) 4px,transparent 4px,transparent 8px)"></div>Fan-out path</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MESSAGE LIFECYCLE -->
+<div class="sg-section">
+  <div class="ctr">
+    <div style="text-align:center;margin-bottom:40px">
+      <span style="font-size:10.5px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--blue);display:block;margin-bottom:12px">Message Lifecycle</span>
+      <h2 style="font-size:clamp(24px,3.5vw,40px);font-weight:800;letter-spacing:-1.5px;color:var(--text)">5 Steps From Publish to Commit</h2>
+    </div>
+    <div class="sg-grid">
+      <div class="sg-card reveal"><div class="sgn">Step 01</div><div class="sgt">🖊️ Produce</div><div class="sgd">Producer calls <code style="color:var(--blue);font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600">send(topic, value, key)</code>. Creates a Message dataclass with UUID, timestamp, and key for partition routing.</div></div>
+      <div class="sg-card reveal"><div class="sgn">Step 02</div><div class="sgt">🔀 Route</div><div class="sgd">Broker computes <code style="color:var(--orange);font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600">stable_hash(key) % N</code>. Same key always → same partition. Keyless messages rotate round-robin.</div></div>
+      <div class="sg-card reveal"><div class="sgn">Step 03</div><div class="sgt">💾 Persist</div><div class="sgd">Message appended to SQLite <code style="color:var(--green);font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600">messages</code> table with auto-offset. Written to disk before any consumer sees it.</div></div>
+      <div class="sg-card reveal"><div class="sgn">Step 04</div><div class="sgt">📡 Poll</div><div class="sgd">Consumer threads poll assigned partitions every 0.7s. Reads only messages <code style="color:var(--purple);font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600">WHERE offset > committed</code>. Pull model.</div></div>
+      <div class="sg-card reveal"><div class="sgn">Step 05</div><div class="sgt">✅ Commit</div><div class="sgd">On success, offset written to <code style="color:var(--cyan);font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600">offsets</code> table. Failure → no commit → same message redelivered. At-least-once guarantee.</div></div>
+      <div class="sg-card reveal" style="border-color:var(--blue-mid);background:var(--blue-light)"><div class="sgn">Bonus</div><div class="sgt">🔁 Durability</div><div class="sgd">Broker restart doesn't lose messages. <code style="color:var(--green);font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600">main.py</code> creates a second broker on the same DB and reads all messages back — fully proven.</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- DESIGN DECISIONS TABLE -->
+<div class="dt-section">
+  <div class="ctr">
+    <div style="margin-bottom:36px">
+      <span style="font-size:10.5px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--blue);display:block;margin-bottom:12px">Design Rationale</span>
+      <h2 style="font-size:clamp(22px,3vw,38px);font-weight:800;letter-spacing:-1.5px;color:var(--text)">Key Design Decisions</h2>
+    </div>
+    <div style="border-radius:16px;border:1px solid var(--border);overflow:hidden">
+      <table class="dt-table">
+        <thead style="background:var(--bg2)">
+          <tr>
+            <th>Component</th>
+            <th>Pattern Used</th>
+            <th>Real-World Equivalent</th>
+            <th>Why?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="dt-comp">Partition Routing</span></td>
+            <td><span class="dt-pattern">stable_hash(key) % N</span></td>
+            <td><span class="dt-real">Kafka murmur2 hash partitioner</span></td>
+            <td style="color:var(--muted);font-size:12px">Guarantees same key → same partition → message ordering per entity (user/order)</td>
+          </tr>
+          <tr>
+            <td><span class="dt-comp">Message Storage</span></td>
+            <td><span class="dt-pattern">SQLite append-only log</span></td>
+            <td><span class="dt-real">Kafka log segments on disk</span></td>
+            <td style="color:var(--muted);font-size:12px">Durability without a full Kafka deployment. Survives restarts. Offset-based replay possible.</td>
+          </tr>
+          <tr>
+            <td><span class="dt-comp">Consumer Model</span></td>
+            <td><span class="dt-pattern">Pull / polling with offset</span></td>
+            <td><span class="dt-real">Kafka consumer poll loop</span></td>
+            <td style="color:var(--muted);font-size:12px">Consumer controls its pace. No backpressure. Slow consumers don't block producers.</td>
+          </tr>
+          <tr>
+            <td><span class="dt-comp">Load Balancing</span></td>
+            <td><span class="dt-pattern">p % len(members)</span></td>
+            <td><span class="dt-real">Kafka partition rebalance protocol</span></td>
+            <td style="color:var(--muted);font-size:12px">Each partition owned by exactly one consumer. Adding consumers scales horizontally automatically.</td>
+          </tr>
+          <tr>
+            <td><span class="dt-comp">Delivery Semantics</span></td>
+            <td><span class="dt-pattern">At-least-once (no commit on fail)</span></td>
+            <td><span class="dt-real">Kafka manual offset commit</span></td>
+            <td style="color:var(--muted);font-size:12px">Zero message loss. May deliver duplicates — acceptable when consumers are idempotent.</td>
+          </tr>
+          <tr>
+            <td><span class="dt-comp">Thread Safety</span></td>
+            <td><span class="dt-pattern">threading.Lock() on all DB ops</span></td>
+            <td><span class="dt-real">Kafka ZooKeeper coordination</span></td>
+            <td style="color:var(--muted);font-size:12px">SQLite is single-writer. Lock ensures no race condition between producer and multiple consumer threads.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <div style="display:flex;align-items:center;gap:10px">
+    <div class="logo-mark" style="width:26px;height:26px;font-size:12px">⚡</div>
+    <span class="ftxt"><strong style="color:var(--text)">EventFlow</strong> — Architecture</span>
+  </div>
+  <div class="flinks">
+    <a href="index.html">Home</a>
+    <a href="architecture.html">Architecture</a>
+    <a href="/dashboard">Dashboard</a>
+  </div>
+</footer>
+
+<script>
+const obs = new IntersectionObserver(entries => {
+  entries.forEach((e,i) => {
+    if(e.isIntersecting){ setTimeout(()=>e.target.classList.add('on'),i*80); obs.unobserve(e.target); }
+  });
+},{threshold:0.08});
+document.querySelectorAll('.reveal').forEach(el=>obs.observe(el));
+window.addEventListener('scroll',()=>{
+  document.querySelector('nav').style.background=window.scrollY>30?'rgba(255,255,255,.97)':'rgba(255,255,255,.85)';
+});
+</script>
+</body>
+</html>

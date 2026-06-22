@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 920" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#475569"/>
+    </marker>
+    <marker id="arrowback" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#DB2777"/>
+    </marker>
+    <marker id="arrowret" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#B91C1C"/>
+    </marker>
+  </defs>
+
+  <!-- background -->
+  <rect x="0" y="0" width="1440" height="920" fill="#FFFFFF"/>
+
+  <!-- Title -->
+  <text x="720" y="38" text-anchor="middle" font-size="26" font-weight="700" fill="#111827">EventFlow — Publish / Subscribe System Architecture</text>
+  <text x="720" y="64" text-anchor="middle" font-size="14" fill="#6B7280">Producers → Broker (Topics &amp; Partitions) → Durable Storage → Consumer Groups</text>
+
+  <!-- ===================== PRODUCERS ===================== -->
+  <rect x="36" y="150" width="240" height="330" rx="12" fill="#DBEAFE" stroke="#2563EB" stroke-width="2"/>
+  <rect x="36" y="150" width="240" height="34" rx="12" fill="#2563EB"/>
+  <text x="156" y="172" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">PRODUCERS</text>
+
+  <rect x="58" y="200" width="196" height="56" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="156" y="224" text-anchor="middle" font-size="13" font-weight="600" fill="#1E3A8A">Web App</text>
+  <text x="156" y="242" text-anchor="middle" font-size="11" fill="#475569">user actions / clicks</text>
+
+  <rect x="58" y="268" width="196" height="56" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="156" y="292" text-anchor="middle" font-size="13" font-weight="600" fill="#1E3A8A">Mobile Client</text>
+  <text x="156" y="310" text-anchor="middle" font-size="11" fill="#475569">transactions</text>
+
+  <rect x="58" y="336" width="196" height="56" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="156" y="360" text-anchor="middle" font-size="13" font-weight="600" fill="#1E3A8A">Backend Service</text>
+  <text x="156" y="378" text-anchor="middle" font-size="11" fill="#475569">system logs</text>
+
+  <text x="156" y="426" text-anchor="middle" font-size="11.5" fill="#1E3A8A" font-style="italic">producer.send(</text>
+  <text x="156" y="442" text-anchor="middle" font-size="11.5" fill="#1E3A8A" font-style="italic">topic, value, key)</text>
+
+  <!-- arrow producers -> broker -->
+  <line x1="276" y1="300" x2="352" y2="300" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="314" y="290" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">① publish</text>
+
+  <!-- ===================== BROKER ===================== -->
+  <rect x="356" y="120" width="600" height="600" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2.5"/>
+  <rect x="356" y="120" width="600" height="36" rx="14" fill="#7C3AED"/>
+  <text x="656" y="143" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">BROKER  (EventFlow Core)</text>
+
+  <!-- Partition Router -->
+  <rect x="380" y="174" width="552" height="74" rx="10" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.5"/>
+  <text x="656" y="196" text-anchor="middle" font-size="14" font-weight="700" fill="#5B21B6">Partition Router</text>
+  <text x="656" y="216" text-anchor="middle" font-size="11.5" fill="#4C1D95">key present  →  hash(key) % N   (same key → same partition → ORDERING)</text>
+  <text x="656" y="234" text-anchor="middle" font-size="11.5" fill="#4C1D95">no key  →  round-robin   (spread load across partitions)</text>
+
+  <!-- Topic container -->
+  <rect x="380" y="262" width="552" height="262" rx="10" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="400" y="286" font-size="13.5" font-weight="700" fill="#5B21B6">Topic: "user-events"  (3 partitions)</text>
+
+  <!-- Partition 0 -->
+  <rect x="398" y="300" width="516" height="56" rx="8" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.5"/>
+  <text x="470" y="333" text-anchor="middle" font-size="12.5" font-weight="700" fill="#115E59">Partition 0</text>
+  <line x1="544" y1="312" x2="544" y2="344" stroke="#0D9488" stroke-width="1"/>
+  <g font-size="11" fill="#115E59" font-weight="600">
+    <rect x="556" y="314" width="40" height="28" rx="4" fill="#99F6E4"/><text x="576" y="332" text-anchor="middle">0</text>
+    <rect x="602" y="314" width="40" height="28" rx="4" fill="#99F6E4"/><text x="622" y="332" text-anchor="middle">1</text>
+    <rect x="648" y="314" width="40" height="28" rx="4" fill="#99F6E4"/><text x="668" y="332" text-anchor="middle">2</text>
+    <rect x="694" y="314" width="40" height="28" rx="4" fill="#99F6E4"/><text x="714" y="332" text-anchor="middle">3</text>
+    <rect x="740" y="314" width="40" height="28" rx="4" fill="#99F6E4"/><text x="760" y="332" text-anchor="middle">4</text>
+    <text x="800" y="332" font-size="13">→ append-only log (offsets)</text>
+  </g>
+
+  <!-- Partition 1 -->
+  <rect x="398" y="362" width="516" height="56" rx="8" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.5"/>
+  <text x="470" y="395" text-anchor="middle" font-size="12.5" font-weight="700" fill="#115E59">Partition 1</text>
+  <line x1="544" y1="374" x2="544" y2="406" stroke="#0D9488" stroke-width="1"/>
+  <g font-size="11" fill="#115E59" font-weight="600">
+    <rect x="556" y="376" width="40" height="28" rx="4" fill="#99F6E4"/><text x="576" y="394" text-anchor="middle">0</text>
+    <rect x="602" y="376" width="40" height="28" rx="4" fill="#99F6E4"/><text x="622" y="394" text-anchor="middle">1</text>
+    <rect x="648" y="376" width="40" height="28" rx="4" fill="#99F6E4"/><text x="668" y="394" text-anchor="middle">2</text>
+    <text x="720" y="394" font-size="13">→ each partition keeps order</text>
+  </g>
+
+  <!-- Partition 2 -->
+  <rect x="398" y="424" width="516" height="56" rx="8" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.5"/>
+  <text x="470" y="457" text-anchor="middle" font-size="12.5" font-weight="700" fill="#115E59">Partition 2</text>
+  <line x1="544" y1="436" x2="544" y2="468" stroke="#0D9488" stroke-width="1"/>
+  <g font-size="11" fill="#115E59" font-weight="600">
+    <rect x="556" y="438" width="40" height="28" rx="4" fill="#99F6E4"/><text x="576" y="456" text-anchor="middle">0</text>
+    <rect x="602" y="438" width="40" height="28" rx="4" fill="#99F6E4"/><text x="622" y="456" text-anchor="middle">1</text>
+    <rect x="648" y="438" width="40" height="28" rx="4" fill="#99F6E4"/><text x="668" y="456" text-anchor="middle">2</text>
+    <text x="720" y="456" font-size="13">→ parallelism = scalability</text>
+  </g>
+
+  <!-- Coordinator -->
+  <rect x="380" y="538" width="552" height="64" rx="10" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5"/>
+  <text x="656" y="562" text-anchor="middle" font-size="13.5" font-weight="700" fill="#92400E">Consumer Group Coordinator</text>
+  <text x="656" y="582" text-anchor="middle" font-size="11.5" fill="#92400E">tracks group membership • assigns partitions to consumers • manages committed offsets</text>
+
+  <!-- arrow broker -> storage -->
+  <line x1="656" y1="620" x2="656" y2="664" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="690" y="646" font-size="12" font-weight="700" fill="#475569">② persist (durable)</text>
+
+  <!-- ===================== STORAGE ===================== -->
+  <rect x="356" y="668" width="600" height="120" rx="12" fill="#FFF7ED" stroke="#EA580C" stroke-width="2"/>
+  <rect x="356" y="668" width="600" height="32" rx="12" fill="#EA580C"/>
+  <text x="656" y="690" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">DURABLE STORAGE  —  SQLite (on disk)</text>
+
+  <rect x="378" y="712" width="172" height="40" rx="8" fill="#FED7AA" stroke="#EA580C" stroke-width="1.2"/>
+  <text x="464" y="730" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7C2D12">topics</text>
+  <text x="464" y="745" text-anchor="middle" font-size="10" fill="#7C2D12">name, num_partitions</text>
+
+  <rect x="562" y="712" width="190" height="40" rx="8" fill="#FED7AA" stroke="#EA580C" stroke-width="1.2"/>
+  <text x="657" y="730" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7C2D12">messages</text>
+  <text x="657" y="745" text-anchor="middle" font-size="10" fill="#7C2D12">topic, partition, offset, value</text>
+
+  <rect x="764" y="712" width="170" height="40" rx="8" fill="#FED7AA" stroke="#EA580C" stroke-width="1.2"/>
+  <text x="849" y="730" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7C2D12">offsets</text>
+  <text x="849" y="745" text-anchor="middle" font-size="10" fill="#7C2D12">group, partition, committed</text>
+
+  <text x="656" y="775" text-anchor="middle" font-size="11" fill="#7C2D12" font-style="italic">messages written to disk before ack → no message loss even if broker crashes</text>
+
+  <!-- ===================== CONSUMERS ===================== -->
+  <!-- analytics group -->
+  <rect x="1004" y="174" width="400" height="220" rx="12" fill="#FCE7F3" stroke="#DB2777" stroke-width="2"/>
+  <rect x="1004" y="174" width="400" height="32" rx="12" fill="#DB2777"/>
+  <text x="1204" y="196" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">Consumer Group: "analytics"</text>
+
+  <rect x="1024" y="218" width="174" height="80" rx="8" fill="#FFFFFF" stroke="#DB2777" stroke-width="1.5"/>
+  <text x="1111" y="242" text-anchor="middle" font-size="13" font-weight="700" fill="#9D174D">Consumer A1</text>
+  <text x="1111" y="262" text-anchor="middle" font-size="11" fill="#831843">reads Partition 0</text>
+  <text x="1111" y="278" text-anchor="middle" font-size="11" fill="#831843">reads Partition 2</text>
+
+  <rect x="1210" y="218" width="174" height="80" rx="8" fill="#FFFFFF" stroke="#DB2777" stroke-width="1.5"/>
+  <text x="1297" y="242" text-anchor="middle" font-size="13" font-weight="700" fill="#9D174D">Consumer A2</text>
+  <text x="1297" y="262" text-anchor="middle" font-size="11" fill="#831843">reads Partition 1</text>
+
+  <text x="1204" y="330" text-anchor="middle" font-size="11.5" fill="#9D174D" font-weight="600">LOAD BALANCING</text>
+  <text x="1204" y="348" text-anchor="middle" font-size="10.5" fill="#831843">each partition handled by exactly one</text>
+  <text x="1204" y="363" text-anchor="middle" font-size="10.5" fill="#831843">consumer → throughput scales with consumers</text>
+  <text x="1204" y="382" text-anchor="middle" font-size="10.5" fill="#831843">together they process ALL 12 messages once</text>
+
+  <!-- notifications group -->
+  <rect x="1004" y="416" width="400" height="170" rx="12" fill="#FAE8FF" stroke="#C026D3" stroke-width="2"/>
+  <rect x="1004" y="416" width="400" height="32" rx="12" fill="#C026D3"/>
+  <text x="1204" y="438" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">Consumer Group: "notifications"</text>
+
+  <rect x="1024" y="460" width="360" height="62" rx="8" fill="#FFFFFF" stroke="#C026D3" stroke-width="1.5"/>
+  <text x="1204" y="484" text-anchor="middle" font-size="13" font-weight="700" fill="#86198F">Consumer N1</text>
+  <text x="1204" y="504" text-anchor="middle" font-size="11" fill="#701A75">reads Partition 0, 1, 2  (all)</text>
+
+  <text x="1204" y="544" text-anchor="middle" font-size="11.5" fill="#86198F" font-weight="600">FAN-OUT</text>
+  <text x="1204" y="562" text-anchor="middle" font-size="10.5" fill="#701A75">independent group → its own copy of every</text>
+  <text x="1204" y="577" text-anchor="middle" font-size="10.5" fill="#701A75">message, with its own offsets</text>
+
+  <!-- arrows broker partitions -> consumers (poll) -->
+  <line x1="956" y1="320" x2="1002" y2="300" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="980" y="288" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">③ poll</text>
+  <line x1="956" y1="430" x2="1002" y2="480" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="980" y="470" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">③ poll</text>
+
+  <!-- commit offset arrow back to offsets table -->
+  <path d="M1004 360 C 980 640, 940 730, 938 732" fill="none" stroke="#DB2777" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrowback)"/>
+  <text x="975" y="630" text-anchor="middle" font-size="11.5" font-weight="700" fill="#DB2777">④ commit(offset)</text>
+
+  <!-- retry note -->
+  <rect x="1004" y="612" width="400" height="100" rx="12" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="1204" y="636" text-anchor="middle" font-size="13" font-weight="700" fill="#991B1B">⑤ Reliability — Retry (at-least-once)</text>
+  <text x="1204" y="658" text-anchor="middle" font-size="11" fill="#7F1D1D">If processing fails, offset is NOT committed.</text>
+  <text x="1204" y="675" text-anchor="middle" font-size="11" fill="#7F1D1D">The same message is re-delivered on the next poll</text>
+  <text x="1204" y="692" text-anchor="middle" font-size="11" fill="#7F1D1D">until it succeeds → guarantees no message is dropped.</text>
+
+  <!-- ===================== FLOW LEGEND ===================== -->
+  <rect x="36" y="510" width="240" height="210" rx="12" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="156" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#334155">Message Flow</text>
+  <text x="52" y="560" font-size="11.5" fill="#334155">① Producer publishes to a topic</text>
+  <text x="52" y="582" font-size="11.5" fill="#334155">② Router picks partition,</text>
+  <text x="66" y="598" font-size="11.5" fill="#334155">message persisted (offset++)</text>
+  <text x="52" y="620" font-size="11.5" fill="#334155">③ Consumers poll their</text>
+  <text x="66" y="636" font-size="11.5" fill="#334155">partitions from last offset</text>
+  <text x="52" y="658" font-size="11.5" fill="#334155">④ After success, commit offset</text>
+  <text x="52" y="680" font-size="11.5" fill="#334155">⑤ On failure → no commit →</text>
+  <text x="66" y="696" font-size="11.5" fill="#334155">re-delivery (retry)</text>
+  <text x="52" y="714" font-size="10.5" fill="#64748B" font-style="italic">Real-world: Apache Kafka model</text>
+
+  <!-- footer -->
+  <text x="720" y="832" text-anchor="middle" font-size="12" fill="#94A3B8">Decoupled async messaging • Durability (SQLite) • Ordering (partitions) • Scalability (consumer groups) • Fault tolerance (retry)</text>
+</svg>
